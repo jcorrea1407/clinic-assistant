@@ -57,7 +57,7 @@ Measured on 2026-11-27 (see the examples below): both calls read the same roughl
 
 `npm run try` runs one conversation per tier against the real model and prints the tier, the reply and token usage. It costs a few cents per run.
 
-Recorded on 2026-11-27 with `claude-opus-5-5` at low effort, before the model comparison moved Upland to `gpt-6.2-sol`. The cache was still warm from an earlier run, so the first call reads instead of writes.
+Recorded on 2026-11-27 with `claude-opus-5-5` at low effort, before the model comparison moved Upland to `gpt-6.2-sol`. The cache was still warm from an earlier run, so the first call reads instead of writes. Booking URLs have since moved to one stand-in page, `/book?with=<slug>`; the transcripts keep the `/book/<slug>` URLs they were recorded with.
 
 ```text
 === concern ===

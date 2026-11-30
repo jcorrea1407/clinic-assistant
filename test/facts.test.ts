@@ -106,6 +106,35 @@ describe("site-only clinic facts", () => {
     expect(() => parseFactSheet(s)).toThrow('"descriptor" is 28 characters');
   });
 
+  it("rejects other facts the assistant reads moved to the site category", () => {
+    for (const slug of ["concept-notice", "reply-time"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === slug)!.category = "site";
+      expect(() => parseFactSheet(s)).toThrow(`"${slug}" can't be in the "site" category`);
+    }
+  });
+
+  it("counts an accent stored as two code points once", () => {
+    const s = sheet();
+    // "Clinique Médic": 14 visible characters, 15 code points (é is e + a combining accent).
+    s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "Clinique Médic";
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
+  it("accepts an on-site path or an https URL for a social link", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "facebook")!.value = "https://www.facebook.com/example";
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
+  it("rejects a social link that isn't a path or an https URL", () => {
+    for (const bad of ["@uplandphysio", "javascript:alert(1)", "http://instagram.com/x", "//evil.example"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === "instagram")!.value = bad;
+      expect(() => parseFactSheet(s)).toThrow('"instagram" must be an on-site path starting with "/" or an https URL');
+    }
+  });
+
   it("accepts names at the limit", () => {
     const s = sheet();
     s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "A".repeat(14);

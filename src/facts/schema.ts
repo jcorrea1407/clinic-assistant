@@ -88,8 +88,19 @@ const Collections = z.strictObject({
  */
 export const SITE_ONLY = "site";
 
+/** Clinic facts the code or the prompt reads by slug. None of them may be site-only. */
+const ASSISTANT_READS = ["red-flag-message", "phone", "reply-time", "concept-notice"];
+
 /** Longest short name and descriptor the wordmark lockup fits (ADR 0004 in the portfolio). */
 const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 24 };
+
+/** Site links the footer renders as hrefs: an on-site path or an https URL. */
+const SITE_LINKS = ["instagram", "facebook"];
+const isSiteHref = (value: string) => /^\/(?!\/)/.test(value) || z.url({ protocol: /^https$/ }).safeParse(value).success;
+
+/** Visible characters, so an accent stored as two code points still counts once. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const visibleLength = (value: string) => [...graphemes.segment(value.normalize("NFC"))].length;
 
 export const FactSheetSchema = z
   .strictObject({
@@ -99,37 +110,45 @@ export const FactSheetSchema = z
   .superRefine((sheet, ctx) => {
     const { collections } = sheet;
 
-    // The chat endpoint prints these itself, so every sheet must have them, and the
-    // assistant must be able to see them.
+    // The chat endpoint prints these itself, so every sheet must have them.
     for (const required of ["red-flag-message", "phone"]) {
-      const i = collections.clinicFacts.findIndex((f) => f.slug === required);
-      if (i === -1) {
+      if (!collections.clinicFacts.some((f) => f.slug === required)) {
         ctx.addIssue({
           code: "custom",
           path: ["collections", "clinicFacts"],
           message: `Missing the required clinic fact "${required}"`,
         });
-      } else if (collections.clinicFacts[i]!.category === SITE_ONLY) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["collections", "clinicFacts", i, "category"],
-          message: `"${required}" can't be in the "${SITE_ONLY}" category: the assistant needs it`,
-        });
       }
     }
 
-    // The wordmark slot has a fixed width, so the short name and descriptor have caps.
-    for (const [slug, max] of Object.entries(WORDMARK_LIMITS)) {
-      const i = collections.clinicFacts.findIndex((f) => f.slug === slug);
-      const value = collections.clinicFacts[i]?.value;
-      if (value !== undefined && [...value].length > max) {
+    collections.clinicFacts.forEach((fact, i) => {
+      // toPublic drops site-only facts, so anything the assistant reads must stay visible.
+      if (fact.category === SITE_ONLY && ASSISTANT_READS.includes(fact.slug)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "category"],
+          message: `"${fact.slug}" can't be in the "${SITE_ONLY}" category: the assistant needs it`,
+        });
+      }
+
+      // The wordmark slot has a fixed width, so the short name and descriptor have caps.
+      const max = WORDMARK_LIMITS[fact.slug];
+      if (max !== undefined && visibleLength(fact.value) > max) {
         ctx.addIssue({
           code: "custom",
           path: ["collections", "clinicFacts", i, "value"],
-          message: `"${slug}" is ${[...value].length} characters; the wordmark fits ${max} at most`,
+          message: `"${fact.slug}" is ${visibleLength(fact.value)} characters; the wordmark fits ${max} at most`,
         });
       }
-    }
+
+      if (SITE_LINKS.includes(fact.slug) && !isSiteHref(fact.value)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "value"],
+          message: `"${fact.slug}" must be an on-site path starting with "/" or an https URL`,
+        });
+      }
+    });
 
     // A public rule must say where it comes from. Concerns and practitioners have
     // no source fields, so they can only be clinic policy.
