@@ -13,7 +13,11 @@
       "internalNote": "For editors only. Never shown on the site or said by the assistant."
     },
     "research": "Public rules: docs/reports/alberta-clinic-rules.md (#69). Price ranges: docs/reports/nw-calgary-clinic-prices.md. Both gitignored.",
-    "wordmark": "The nav and footer show the clinic's logo file if it has one (an image field, with a compact version for wide logos), otherwise the short name over the optional descriptor (ADR 0004). Upland has no logo file, so it uses the name."
+    "wordmark": "The nav and footer show the clinic's logo file if it has one (an image field, with a compact version for wide logos), otherwise the short name over the optional descriptor (ADR 0004). Upland has no logo file, so it uses the name.",
+    "categories": {
+      "site": "Clinic facts for the website only (wordmark, footer links). The assistant never sees them."
+    },
+    "stand-in": "Upland books nothing: Book buttons and social links go to one on-site stand-in page, /book, which reads ?with=<practitioner> or ?from=<network> to name where the visitor came from (ADR 0003)."
   },
   "collections": {
     "clinicFacts": [
@@ -31,24 +35,24 @@
       {
         "name": "Short name",
         "slug": "short-name",
-        "category": "about",
+        "category": "site",
         "value": "Upland",
         "kind": "clinic-policy",
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "The name in the wordmark and in running text; the full name stays in the facts panel and JSON-LD. 14 characters at most, so it fits the phone nav."
+        "internalNote": "Site only: the name in the wordmark and in running text on the site; the full name stays in the facts panel and JSON-LD. 14 characters at most (checked), so it fits the phone nav."
       },
       {
         "name": "Descriptor",
         "slug": "descriptor",
-        "category": "about",
+        "category": "site",
         "value": "Physio · Chiro · Massage",
         "kind": "clinic-policy",
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "The optional line under the short name in the wordmark, set in spaced capitals. 24 characters at most."
+        "internalNote": "Site only: the optional line under the short name in the wordmark, set in spaced capitals. 24 characters at most (checked)."
       },
       {
         "name": "Concept notice",
@@ -108,24 +112,24 @@
       {
         "name": "Instagram",
         "slug": "instagram",
-        "category": "contact",
+        "category": "site",
         "value": "/book?from=instagram",
         "kind": "clinic-policy",
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Instagram URL here. The footer's Follow row is hidden when a clinic has no social links."
+        "internalNote": "Site only: the footer's Follow row. Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Instagram URL here. The Follow row is hidden when a clinic has no social links."
       },
       {
         "name": "Facebook",
         "slug": "facebook",
-        "category": "contact",
+        "category": "site",
         "value": "/book?from=facebook",
         "kind": "clinic-policy",
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Facebook URL here. The footer's Follow row is hidden when a clinic has no social links."
+        "internalNote": "Site only: the footer's Follow row. Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Facebook URL here. The Follow row is hidden when a clinic has no social links."
       },
       {
         "name": "Reply time",
@@ -528,7 +532,7 @@
           "headaches-and-jaw"
         ],
         "languages": "English",
-        "bookingUrl": "/book/maya-okafor",
+        "bookingUrl": "/book?with=maya-okafor",
         "portraitAlt": "AI-generated portrait of Maya Okafor, physiotherapist · not a real person",
         "kind": "clinic-policy",
         "internalNote": null
@@ -546,7 +550,7 @@
           "back-and-neck"
         ],
         "languages": "English",
-        "bookingUrl": "/book/daniel-reyes",
+        "bookingUrl": "/book?with=daniel-reyes",
         "portraitAlt": "AI-generated portrait of Daniel Reyes, physiotherapist · not a real person",
         "kind": "clinic-policy",
         "internalNote": null
@@ -564,7 +568,7 @@
           "headaches-and-jaw"
         ],
         "languages": "English",
-        "bookingUrl": "/book/priya-nair",
+        "bookingUrl": "/book?with=priya-nair",
         "portraitAlt": "AI-generated portrait of Dr. Priya Nair, chiropractor · not a real person",
         "kind": "clinic-policy",
         "internalNote": "Always written 'Dr. Priya Nair, chiropractor', never 'Dr.' alone (HPA s128(7); CCOA SP 1.3)."
@@ -582,7 +586,7 @@
           "headaches-and-jaw"
         ],
         "languages": "English",
-        "bookingUrl": "/book/hannah-brooks",
+        "bookingUrl": "/book?with=hannah-brooks",
         "portraitAlt": "AI-generated portrait of Hannah Brooks, registered massage therapist · not a real person",
         "kind": "clinic-policy",
         "internalNote": "RMT is an association credential, not a provincial title: massage isn't regulated in Alberta. The assistant never implies a regulator. A real clinic names each RMT's association."
@@ -600,7 +604,7 @@
           "muscle-tension-and-stress"
         ],
         "languages": "English",
-        "bookingUrl": "/book/liam-fraser",
+        "bookingUrl": "/book?with=liam-fraser",
         "portraitAlt": "AI-generated portrait of Liam Fraser, registered massage therapist · not a real person",
         "kind": "clinic-policy",
         "internalNote": "RMT is an association credential, not a provincial title: massage isn't regulated in Alberta. The assistant never implies a regulator. A real clinic names each RMT's association."

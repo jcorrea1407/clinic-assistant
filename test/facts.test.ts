@@ -73,4 +73,43 @@ describe("local JSON source", () => {
     expect(facts.collections.practitioners).toHaveLength(5);
     expect(facts.collections.redFlagTriggers.map((t) => t.slug)).toContain("chest-pain");
   });
+
+  it("drops site-only clinic facts, so the assistant never sees them", async () => {
+    const raw = sheet();
+    const siteSlugs = raw.collections.clinicFacts.filter((f) => f.category === "site").map((f) => f.slug);
+    expect(siteSlugs).toEqual(expect.arrayContaining(["short-name", "descriptor", "instagram", "facebook"]));
+
+    const facts = await localJsonSource(raw).load();
+    const slugs = facts.collections.clinicFacts.map((f) => f.slug);
+    for (const slug of siteSlugs) expect(slugs).not.toContain(slug);
+    expect(JSON.stringify(facts)).not.toContain("?from=");
+    expect(slugs).toContain("clinic-name");
+  });
+});
+
+describe("site-only clinic facts", () => {
+  it("rejects a required fact moved to the site category", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "phone")!.category = "site";
+    expect(() => parseFactSheet(s)).toThrow(`"phone" can't be in the "site" category`);
+  });
+
+  it("rejects a short name longer than the wordmark fits", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "Crowfoot Physiotherapy";
+    expect(() => parseFactSheet(s)).toThrow('"short-name" is 22 characters; the wordmark fits 14 at most');
+  });
+
+  it("rejects a descriptor longer than the wordmark fits", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "descriptor")!.value = "Physiotherapy · Chiropractic";
+    expect(() => parseFactSheet(s)).toThrow('"descriptor" is 28 characters');
+  });
+
+  it("accepts names at the limit", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "A".repeat(14);
+    s.collections.clinicFacts.find((f) => f.slug === "descriptor")!.value = "B".repeat(24);
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
 });

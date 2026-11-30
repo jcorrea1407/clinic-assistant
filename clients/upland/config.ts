@@ -2,8 +2,9 @@ import type { ClientConfigInput } from "../../src/config/schema.js";
 import factSheet from "./fact-sheet.json" with { type: "json" };
 
 // Upland is a made-up clinic, the concept case study for this product.
-// fact-sheet.json is a snapshot of the portfolio's docs/case-study-2/fact-sheet.json
-// (as of portfolio PR #90). #82 replaces it with the live Webflow CMS.
+// fact-sheet.json is a copy of the portfolio's docs/case-study-2/fact-sheet.json:
+// keep the two identical and change them together. #82 replaces it with the live
+// Webflow CMS.
 
 export default {
   id: "upland",

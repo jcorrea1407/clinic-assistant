@@ -81,6 +81,16 @@ const Collections = z.strictObject({
   redFlagTriggers: z.array(RedFlagTrigger).min(1),
 });
 
+/**
+ * Clinic facts in this category are for the website only (the wordmark, footer
+ * links). toPublic drops them, so the assistant never sees them: it never writes
+ * URLs, and a concept clinic's stand-in links must not read as real accounts.
+ */
+export const SITE_ONLY = "site";
+
+/** Longest short name and descriptor the wordmark lockup fits (ADR 0004 in the portfolio). */
+const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 24 };
+
 export const FactSheetSchema = z
   .strictObject({
     meta: z.looseObject({ clinic: text }),
@@ -89,13 +99,34 @@ export const FactSheetSchema = z
   .superRefine((sheet, ctx) => {
     const { collections } = sheet;
 
-    // The chat endpoint prints these itself, so every sheet must have them.
+    // The chat endpoint prints these itself, so every sheet must have them, and the
+    // assistant must be able to see them.
     for (const required of ["red-flag-message", "phone"]) {
-      if (!collections.clinicFacts.some((f) => f.slug === required)) {
+      const i = collections.clinicFacts.findIndex((f) => f.slug === required);
+      if (i === -1) {
         ctx.addIssue({
           code: "custom",
           path: ["collections", "clinicFacts"],
           message: `Missing the required clinic fact "${required}"`,
+        });
+      } else if (collections.clinicFacts[i]!.category === SITE_ONLY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "category"],
+          message: `"${required}" can't be in the "${SITE_ONLY}" category: the assistant needs it`,
+        });
+      }
+    }
+
+    // The wordmark slot has a fixed width, so the short name and descriptor have caps.
+    for (const [slug, max] of Object.entries(WORDMARK_LIMITS)) {
+      const i = collections.clinicFacts.findIndex((f) => f.slug === slug);
+      const value = collections.clinicFacts[i]?.value;
+      if (value !== undefined && [...value].length > max) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "value"],
+          message: `"${slug}" is ${[...value].length} characters; the wordmark fits ${max} at most`,
         });
       }
     }
@@ -178,7 +209,7 @@ type Collections = FactSheet["collections"];
 
 type WithoutNote<T> = { [K in keyof T]: Omit<T[K] extends (infer L)[] ? L : never, "internalNote">[] };
 
-/** What the assistant is allowed to see: every line minus its editor-only note. */
+/** What the assistant is allowed to see: every line minus its editor-only note, and no site-only clinic facts. */
 export interface PublicFactSheet {
   clinic: string;
   collections: WithoutNote<Collections>;
@@ -192,7 +223,7 @@ export function toPublic(sheet: FactSheet): PublicFactSheet {
   return {
     clinic: sheet.meta.clinic,
     collections: {
-      clinicFacts: strip(c.clinicFacts),
+      clinicFacts: strip(c.clinicFacts.filter((f) => f.category !== SITE_ONLY)),
       concerns: strip(c.concerns),
       practitioners: strip(c.practitioners),
       faq: strip(c.faq),
