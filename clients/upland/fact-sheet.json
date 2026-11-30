@@ -12,7 +12,8 @@
       "reviewBy": "Date after which the line must be rechecked (e.g. Care-First starts 2027-01-01). null = no known expiry.",
       "internalNote": "For editors only. Never shown on the site or said by the assistant."
     },
-    "research": "Public rules: docs/reports/alberta-clinic-rules.md (#69). Price ranges: docs/reports/nw-calgary-clinic-prices.md. Both gitignored."
+    "research": "Public rules: docs/reports/alberta-clinic-rules.md (#69). Price ranges: docs/reports/nw-calgary-clinic-prices.md. Both gitignored.",
+    "wordmark": "The nav and footer show the clinic's logo file if it has one (an image field, with a compact version for wide logos), otherwise the short name over the optional descriptor (ADR 0004). Upland has no logo file, so it uses the name."
   },
   "collections": {
     "clinicFacts": [
@@ -26,6 +27,28 @@
         "sourceUrl": null,
         "reviewBy": null,
         "internalNote": null
+      },
+      {
+        "name": "Short name",
+        "slug": "short-name",
+        "category": "about",
+        "value": "Upland",
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "The name in the wordmark and in running text; the full name stays in the facts panel and JSON-LD. 14 characters at most, so it fits the phone nav."
+      },
+      {
+        "name": "Descriptor",
+        "slug": "descriptor",
+        "category": "about",
+        "value": "Physio · Chiro · Massage",
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "The optional line under the short name in the wordmark, set in spaced capitals. 24 characters at most."
       },
       {
         "name": "Concept notice",
@@ -81,6 +104,28 @@
         "sourceUrl": null,
         "reviewBy": null,
         "internalNote": "Placeholder until the personal domain exists (#83); becomes the demo inbox."
+      },
+      {
+        "name": "Instagram",
+        "slug": "instagram",
+        "category": "contact",
+        "value": "/book?from=instagram",
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Instagram URL here. The footer's Follow row is hidden when a clinic has no social links."
+      },
+      {
+        "name": "Facebook",
+        "slug": "facebook",
+        "category": "contact",
+        "value": "/book?from=facebook",
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Facebook URL here. The footer's Follow row is hidden when a clinic has no social links."
       },
       {
         "name": "Reply time",
