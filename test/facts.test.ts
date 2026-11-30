@@ -73,4 +73,101 @@ describe("local JSON source", () => {
     expect(facts.collections.practitioners).toHaveLength(5);
     expect(facts.collections.redFlagTriggers.map((t) => t.slug)).toContain("chest-pain");
   });
+
+  it("drops site-only clinic facts, so the assistant never sees them", async () => {
+    const raw = sheet();
+    const siteSlugs = raw.collections.clinicFacts.filter((f) => f.category === "site").map((f) => f.slug);
+    expect(siteSlugs).toEqual(expect.arrayContaining(["short-name", "descriptor", "instagram", "facebook"]));
+
+    const facts = await localJsonSource(raw).load();
+    const slugs = facts.collections.clinicFacts.map((f) => f.slug);
+    for (const slug of siteSlugs) expect(slugs).not.toContain(slug);
+    expect(JSON.stringify(facts)).not.toContain("?from=");
+    expect(slugs).toContain("clinic-name");
+  });
+});
+
+describe("site-only clinic facts", () => {
+  it("rejects a required fact moved to the site category", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "phone")!.category = "site";
+    expect(() => parseFactSheet(s)).toThrow(`"phone" can't be in the "site" category`);
+  });
+
+  it("rejects a short name longer than the wordmark fits", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "Crowfoot Physiotherapy";
+    expect(() => parseFactSheet(s)).toThrow('"short-name" is 22 characters; the wordmark fits 14 at most');
+  });
+
+  it("rejects a descriptor longer than the wordmark fits", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "descriptor")!.value = "Physiotherapy · Chiropractic";
+    expect(() => parseFactSheet(s)).toThrow('"descriptor" is 28 characters');
+  });
+
+  it("rejects other facts the assistant reads moved to the site category", () => {
+    for (const slug of ["concept-notice", "reply-time"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === slug)!.category = "site";
+      expect(() => parseFactSheet(s)).toThrow(`"${slug}" can't be in the "site" category`);
+    }
+  });
+
+  it("counts an accent stored as two code points once", () => {
+    const s = sheet();
+    // "Clinique Médic": 14 visible characters, 15 code points (é is e + a combining accent).
+    s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "Clinique Médic";
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
+  it("accepts an on-site path or an https URL for a social link", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "facebook")!.value = "https://www.facebook.com/example";
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
+  it("rejects a social link that isn't a path or an https URL", () => {
+    for (const bad of ["@uplandphysio", "javascript:alert(1)", "http://instagram.com/x", "//evil.example", "/\\evil.example", "/\t/evil.example", "/book?from=x y"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === "instagram")!.value = bad;
+      expect(() => parseFactSheet(s)).toThrow('"instagram" must be an on-site path starting with "/" or an https URL');
+    }
+  });
+
+  it("rejects a wordmark fact or social link outside the site category", () => {
+    for (const slug of ["short-name", "descriptor", "instagram", "facebook"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === slug)!.category = "contact";
+      expect(() => parseFactSheet(s)).toThrow(`"${slug}" must be in the "site" category`);
+    }
+  });
+
+  it("checks any other site-only fact as a link", () => {
+    const s = sheet();
+    s.collections.clinicFacts.push({ ...s.collections.clinicFacts.find((f) => f.slug === "instagram")!, slug: "tiktok", name: "TikTok", value: "javascript:alert(1)" });
+    expect(() => parseFactSheet(s)).toThrow('"tiktok" must be an on-site path starting with "/" or an https URL');
+  });
+
+  it("measures the descriptor in capitals", () => {
+    const s = sheet();
+    // 24 characters as typed; "ß" becomes "SS" in capitals, so 25 on screen.
+    s.collections.clinicFacts.find((f) => f.slug === "descriptor")!.value = "Fußpflege · Physio · Chi";
+    expect(() => parseFactSheet(s)).toThrow('"descriptor" is 25 characters');
+  });
+
+  it("rejects a booking URL that leaves the site or isn't https", () => {
+    for (const bad of ["javascript:alert(1)", "//evil.example", "/\\evil.example", "http://book.example/x"]) {
+      const s = sheet();
+      s.collections.practitioners[0]!.bookingUrl = bad;
+      expect(() => parseFactSheet(s)).toThrow('Use an on-site path starting with "/" or an https URL');
+    }
+  });
+
+  it("accepts names at the limit", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "A".repeat(14);
+    s.collections.clinicFacts.find((f) => f.slug === "descriptor")!.value = "B".repeat(24);
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
 });

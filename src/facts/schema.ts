@@ -39,6 +39,24 @@ const Concern = z.strictObject({
   internalNote,
 });
 
+/**
+ * A link the site renders as an href: an on-site path or an https URL. A path must
+ * stay on the site once a browser resolves it, so "//host" and "/\host" (which
+ * browsers read as another site) fail, and so does any whitespace or backslash.
+ */
+const SITE_ORIGIN = "https://site.invalid";
+export function isSiteHref(value: string): boolean {
+  if (/[\s\\]/.test(value)) return false;
+  if (value.startsWith("/")) {
+    try {
+      return new URL(value, SITE_ORIGIN).origin === SITE_ORIGIN;
+    } catch {
+      return false;
+    }
+  }
+  return z.url({ protocol: /^https$/ }).safeParse(value).success;
+}
+
 const Practitioner = z.strictObject({
   name: text,
   slug,
@@ -49,7 +67,7 @@ const Practitioner = z.strictObject({
   bio: text,
   concerns: z.array(slug).min(1),
   languages: text,
-  bookingUrl: z.string().min(1),
+  bookingUrl: z.string().refine(isSiteHref, 'Use an on-site path starting with "/" or an https URL'),
   portraitAlt: text,
   kind,
   internalNote,
@@ -81,6 +99,27 @@ const Collections = z.strictObject({
   redFlagTriggers: z.array(RedFlagTrigger).min(1),
 });
 
+/**
+ * Clinic facts in this category are for the website only (the wordmark, footer
+ * links). toPublic drops them, so the assistant never sees them: it never writes
+ * URLs, and a concept clinic's stand-in links must not read as real accounts.
+ */
+export const SITE_ONLY = "site";
+
+/** Clinic facts the code or the prompt reads by slug. None of them may be site-only. */
+const ASSISTANT_READS = ["red-flag-message", "phone", "reply-time", "concept-notice"];
+
+/** Longest short name and descriptor the wordmark lockup fits (ADR 0004 in the portfolio). */
+const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 24 };
+
+/** Social links the footer renders. With the wordmark facts, they must be site-only. */
+const SITE_LINKS = ["instagram", "facebook"];
+const MUST_BE_SITE_ONLY = [...Object.keys(WORDMARK_LIMITS), ...SITE_LINKS];
+
+/** Visible characters, so an accent stored as two code points still counts once. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const visibleLength = (value: string) => [...graphemes.segment(value.normalize("NFC"))].length;
+
 export const FactSheetSchema = z
   .strictObject({
     meta: z.looseObject({ clinic: text }),
@@ -99,6 +138,49 @@ export const FactSheetSchema = z
         });
       }
     }
+
+    collections.clinicFacts.forEach((fact, i) => {
+      // toPublic drops site-only facts, so anything the assistant reads must stay visible.
+      if (fact.category === SITE_ONLY && ASSISTANT_READS.includes(fact.slug)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "category"],
+          message: `"${fact.slug}" can't be in the "${SITE_ONLY}" category: the assistant needs it`,
+        });
+      }
+
+      // The schema, not the data, keeps these away from the assistant.
+      if (MUST_BE_SITE_ONLY.includes(fact.slug) && fact.category !== SITE_ONLY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "category"],
+          message: `"${fact.slug}" must be in the "${SITE_ONLY}" category, so the assistant never sees it`,
+        });
+      }
+
+      // The wordmark slot has a fixed width, so the short name and descriptor have caps.
+      // The descriptor is set in capitals, which can lengthen it (ß becomes SS).
+      const max = WORDMARK_LIMITS[fact.slug];
+      if (max !== undefined) {
+        const length = visibleLength(fact.slug === "descriptor" ? fact.value.toLocaleUpperCase() : fact.value);
+        if (length > max) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["collections", "clinicFacts", i, "value"],
+            message: `"${fact.slug}" is ${length} characters; the wordmark fits ${max} at most`,
+          });
+        }
+      }
+
+      // Every other site-only fact is a footer link, rendered as an href.
+      if (fact.category === SITE_ONLY && max === undefined && !isSiteHref(fact.value)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "clinicFacts", i, "value"],
+          message: `"${fact.slug}" must be an on-site path starting with "/" or an https URL`,
+        });
+      }
+    });
 
     // A public rule must say where it comes from. Concerns and practitioners have
     // no source fields, so they can only be clinic policy.
@@ -178,7 +260,7 @@ type Collections = FactSheet["collections"];
 
 type WithoutNote<T> = { [K in keyof T]: Omit<T[K] extends (infer L)[] ? L : never, "internalNote">[] };
 
-/** What the assistant is allowed to see: every line minus its editor-only note. */
+/** What the assistant is allowed to see: every line minus its editor-only note, and no site-only clinic facts. */
 export interface PublicFactSheet {
   clinic: string;
   collections: WithoutNote<Collections>;
@@ -192,7 +274,7 @@ export function toPublic(sheet: FactSheet): PublicFactSheet {
   return {
     clinic: sheet.meta.clinic,
     collections: {
-      clinicFacts: strip(c.clinicFacts),
+      clinicFacts: strip(c.clinicFacts.filter((f) => f.category !== SITE_ONLY)),
       concerns: strip(c.concerns),
       practitioners: strip(c.practitioners),
       faq: strip(c.faq),
