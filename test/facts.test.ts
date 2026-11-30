@@ -128,10 +128,39 @@ describe("site-only clinic facts", () => {
   });
 
   it("rejects a social link that isn't a path or an https URL", () => {
-    for (const bad of ["@uplandphysio", "javascript:alert(1)", "http://instagram.com/x", "//evil.example"]) {
+    for (const bad of ["@uplandphysio", "javascript:alert(1)", "http://instagram.com/x", "//evil.example", "/\\evil.example", "/\t/evil.example", "/book?from=x y"]) {
       const s = sheet();
       s.collections.clinicFacts.find((f) => f.slug === "instagram")!.value = bad;
       expect(() => parseFactSheet(s)).toThrow('"instagram" must be an on-site path starting with "/" or an https URL');
+    }
+  });
+
+  it("rejects a wordmark fact or social link outside the site category", () => {
+    for (const slug of ["short-name", "descriptor", "instagram", "facebook"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === slug)!.category = "contact";
+      expect(() => parseFactSheet(s)).toThrow(`"${slug}" must be in the "site" category`);
+    }
+  });
+
+  it("checks any other site-only fact as a link", () => {
+    const s = sheet();
+    s.collections.clinicFacts.push({ ...s.collections.clinicFacts.find((f) => f.slug === "instagram")!, slug: "tiktok", name: "TikTok", value: "javascript:alert(1)" });
+    expect(() => parseFactSheet(s)).toThrow('"tiktok" must be an on-site path starting with "/" or an https URL');
+  });
+
+  it("measures the descriptor in capitals", () => {
+    const s = sheet();
+    // 24 characters as typed; "ß" becomes "SS" in capitals, so 25 on screen.
+    s.collections.clinicFacts.find((f) => f.slug === "descriptor")!.value = "Fußpflege · Physio · Chi";
+    expect(() => parseFactSheet(s)).toThrow('"descriptor" is 25 characters');
+  });
+
+  it("rejects a booking URL that leaves the site or isn't https", () => {
+    for (const bad of ["javascript:alert(1)", "//evil.example", "/\\evil.example", "http://book.example/x"]) {
+      const s = sheet();
+      s.collections.practitioners[0]!.bookingUrl = bad;
+      expect(() => parseFactSheet(s)).toThrow('Use an on-site path starting with "/" or an https URL');
     }
   });
 

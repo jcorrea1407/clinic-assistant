@@ -39,6 +39,24 @@ const Concern = z.strictObject({
   internalNote,
 });
 
+/**
+ * A link the site renders as an href: an on-site path or an https URL. A path must
+ * stay on the site once a browser resolves it, so "//host" and "/\host" (which
+ * browsers read as another site) fail, and so does any whitespace or backslash.
+ */
+const SITE_ORIGIN = "https://site.invalid";
+export function isSiteHref(value: string): boolean {
+  if (/[\s\\]/.test(value)) return false;
+  if (value.startsWith("/")) {
+    try {
+      return new URL(value, SITE_ORIGIN).origin === SITE_ORIGIN;
+    } catch {
+      return false;
+    }
+  }
+  return z.url({ protocol: /^https$/ }).safeParse(value).success;
+}
+
 const Practitioner = z.strictObject({
   name: text,
   slug,
@@ -49,7 +67,7 @@ const Practitioner = z.strictObject({
   bio: text,
   concerns: z.array(slug).min(1),
   languages: text,
-  bookingUrl: z.string().min(1),
+  bookingUrl: z.string().refine(isSiteHref, 'Use an on-site path starting with "/" or an https URL'),
   portraitAlt: text,
   kind,
   internalNote,
@@ -94,9 +112,9 @@ const ASSISTANT_READS = ["red-flag-message", "phone", "reply-time", "concept-not
 /** Longest short name and descriptor the wordmark lockup fits (ADR 0004 in the portfolio). */
 const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 24 };
 
-/** Site links the footer renders as hrefs: an on-site path or an https URL. */
+/** Social links the footer renders. With the wordmark facts, they must be site-only. */
 const SITE_LINKS = ["instagram", "facebook"];
-const isSiteHref = (value: string) => /^\/(?!\/)/.test(value) || z.url({ protocol: /^https$/ }).safeParse(value).success;
+const MUST_BE_SITE_ONLY = [...Object.keys(WORDMARK_LIMITS), ...SITE_LINKS];
 
 /** Visible characters, so an accent stored as two code points still counts once. */
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -131,17 +149,31 @@ export const FactSheetSchema = z
         });
       }
 
-      // The wordmark slot has a fixed width, so the short name and descriptor have caps.
-      const max = WORDMARK_LIMITS[fact.slug];
-      if (max !== undefined && visibleLength(fact.value) > max) {
+      // The schema, not the data, keeps these away from the assistant.
+      if (MUST_BE_SITE_ONLY.includes(fact.slug) && fact.category !== SITE_ONLY) {
         ctx.addIssue({
           code: "custom",
-          path: ["collections", "clinicFacts", i, "value"],
-          message: `"${fact.slug}" is ${visibleLength(fact.value)} characters; the wordmark fits ${max} at most`,
+          path: ["collections", "clinicFacts", i, "category"],
+          message: `"${fact.slug}" must be in the "${SITE_ONLY}" category, so the assistant never sees it`,
         });
       }
 
-      if (SITE_LINKS.includes(fact.slug) && !isSiteHref(fact.value)) {
+      // The wordmark slot has a fixed width, so the short name and descriptor have caps.
+      // The descriptor is set in capitals, which can lengthen it (ß becomes SS).
+      const max = WORDMARK_LIMITS[fact.slug];
+      if (max !== undefined) {
+        const length = visibleLength(fact.slug === "descriptor" ? fact.value.toLocaleUpperCase() : fact.value);
+        if (length > max) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["collections", "clinicFacts", i, "value"],
+            message: `"${fact.slug}" is ${length} characters; the wordmark fits ${max} at most`,
+          });
+        }
+      }
+
+      // Every other site-only fact is a footer link, rendered as an href.
+      if (fact.category === SITE_ONLY && max === undefined && !isSiteHref(fact.value)) {
         ctx.addIssue({
           code: "custom",
           path: ["collections", "clinicFacts", i, "value"],
