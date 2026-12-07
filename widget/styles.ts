@@ -109,6 +109,14 @@ p, ul, h2 { margin: 0; }
   .launcher:hover .underline::after,
   .book:hover .underline::after { transform: scaleX(1); }
 }
+/* Reduced motion: the line fades in instead of drawing across. */
+@media (prefers-reduced-motion: reduce) {
+  .underline::after { transform: scaleX(1); opacity: 0; transition: opacity 200ms ease; }
+}
+@media (prefers-reduced-motion: reduce) and (hover: hover) and (pointer: fine) {
+  .launcher:hover .underline::after,
+  .book:hover .underline::after { opacity: 1; }
+}
 
 /* ---------- Panel / sheet ---------- */
 

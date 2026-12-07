@@ -47,7 +47,7 @@ function boot(script: HTMLScriptElement): void {
     },
   };
 
-  document.addEventListener("click", (event) => {
+  const onClick = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0 || !(event.target instanceof Element)) return;
     const trigger = event.target.closest("[data-assistant-open]");
     if (!trigger) return;
@@ -55,7 +55,9 @@ function boot(script: HTMLScriptElement): void {
     const options = { prefill: trigger.getAttribute("data-assistant-prefill") ?? undefined, opener: trigger };
     if (widget) widget.open(options);
     else queued = options;
-  });
+  };
+  // Listening before the widget is ready, so an early click opens it once it is.
+  document.addEventListener("click", onClick);
 
   void (async () => {
     try {
@@ -70,6 +72,10 @@ function boot(script: HTMLScriptElement): void {
       queued = undefined;
     } catch (error) {
       console.error("[clinic-assistant] The assistant couldn't load.", error);
+      // Give the page its links back: a trigger then does whatever its href does.
+      document.removeEventListener("click", onClick);
+      delete window.ClinicAssistant;
+      queued = undefined;
     }
   })();
 }

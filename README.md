@@ -33,7 +33,7 @@ Limits: 1–20 messages, each up to 2,000 characters, and the last one must be f
 | `{ "type": "tier", "tier", "practitioners" }` | Always first, unless there's an error. `practitioners` is `[{ slug, label, name, title, bookingUrl }]`, where `label` is "Dr. Priya Nair, chiropractor", `name` is "Dr. Priya Nair" and `title` is "Chiropractor"; the widget renders them as booking buttons. |
 | `{ "type": "text", "text" }` | A piece of the reply. Append it. |
 | `{ "type": "replace", "text" }` | Throw away the text so far this turn and show this instead. Sent when the reply is declined or cut off (a fixed message), or with `""` when a fallback model takes over partway, in which case its `text` events follow. |
-| `{ "type": "error", "text" }` | A fixed message to show instead of a reply. |
+| `{ "type": "error", "text" }` | A fixed message to show instead of a reply, replacing any text so far: the turn failed. The widget drops that turn's Book buttons and leaves it out of the history it sends. |
 | `{ "type": "done", "ended" }` | Always last. `ended: true` means the conversation is over: stop taking input. |
 
 ### The three tiers

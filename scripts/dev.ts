@@ -58,8 +58,18 @@ async function toRequest(req: IncomingMessage): Promise<Request> {
 async function send(res: ServerResponse, response: Response): Promise<void> {
   res.writeHead(response.status, Object.fromEntries(response.headers));
   if (!response.body) return void res.end();
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) res.write(chunk);
-  res.end();
+  const reader = response.body.getReader();
+  // The browser went away (a new chat, a reload): stop the model stream, as Vercel does.
+  res.on("close", () => void reader.cancel().catch(() => {}));
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done || res.destroyed) break;
+      res.write(value);
+    }
+  } finally {
+    res.end();
+  }
 }
 
 function serveStatic(pathname: string, res: ServerResponse): void {

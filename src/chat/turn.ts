@@ -198,7 +198,9 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
     }
   } catch (error) {
     console.error("reply failed", error);
-    yield { type: "replace", text: failure };
+    // `error`, not `replace`: the widget then drops the turn's Book buttons and
+    // keeps the failure text out of the history it sends back.
+    yield { type: "error", text: failure };
   }
   yield { type: "done", ended: false };
 }

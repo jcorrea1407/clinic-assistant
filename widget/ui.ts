@@ -1,4 +1,4 @@
-import type { WidgetConfig } from "../src/widget/types.js";
+import type { PractitionerLink, WidgetConfig } from "../src/widget/types.js";
 import { Conversation, MAX_LENGTH, toBlocks, type AssistantItem, type Item } from "./conversation.js";
 import { deepActiveElement, h } from "./dom.js";
 import { readEvents } from "./sse.js";
@@ -126,6 +126,17 @@ export class AssistantWidget {
         this.close();
       }
     });
+    // The browser can close the dialog itself (Android's back gesture with no
+    // user activation skips `cancel`). Tidy up the same way in that case.
+    this.dialog.addEventListener("close", () => {
+      if (this.dialog.open) return; // Reopened before this event arrived.
+      this.stopClosing();
+      this.dialog.classList.remove("shown");
+      this.launcher.setAttribute("aria-expanded", "false");
+      this.unlockScroll();
+      this.trackKeyboard(false);
+      this.restoreFocus();
+    });
     // A click on the scrim lands on the dialog itself, outside its box.
     this.dialog.addEventListener("click", (event) => {
       if (event.target !== this.dialog) return;
@@ -155,7 +166,8 @@ export class AssistantWidget {
       this.show();
     }
 
-    if (options.prefill && this.view === "chat" && !this.conversation.ended) {
+    if (options.prefill && !this.conversation.ended) {
+      if (this.view !== "chat") this.goTo("chat");
       this.input.value = options.prefill.slice(0, MAX_LENGTH);
     }
     // On a phone, focusing the message box opens the keyboard over the sheet:
@@ -553,7 +565,7 @@ export class AssistantWidget {
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      void this.submitHandoff({ form, question, name, contact, time, trap, consent, submit, failure });
+      void this.submitHandoff({ form, question, name, contact, time, trap, consent, submit, failure }, suggested);
     });
     this.body.replaceChildren(form);
     window.setTimeout(() => (question.value ? name : question).focus(), 0);
@@ -569,7 +581,7 @@ export class AssistantWidget {
     consent: HTMLInputElement;
     submit: HTMLButtonElement;
     failure: HTMLParagraphElement;
-  }): Promise<void> {
+  }, suggested: PractitionerLink | undefined): Promise<void> {
     if (!f.consent.checked || f.submit.dataset.sending) return;
     const contact = f.contact.value.trim();
     const isEmail = contact.includes("@");
@@ -600,7 +612,6 @@ export class AssistantWidget {
     f.submit.dataset.sending = "1";
     f.submit.textContent = "Sending…";
     f.failure.hidden = true;
-    const suggested = this.conversation.suggestedPractitioner;
     try {
       const response = await fetch(`${this.api}/api/handoff`, {
         method: "POST",
@@ -617,16 +628,21 @@ export class AssistantWidget {
           website: f.trap.value,
         }),
       });
-      if (!response.ok) throw new Error(`Handoff failed with ${response.status}`);
-      this.goTo("sent");
-      this.title.focus();
+      if (response.ok) {
+        this.goTo("sent");
+        this.title.focus();
+        return;
+      }
+      // A 400 means the server didn't accept something the visitor typed: say
+      // so, rather than suggesting the service is down.
+      f.failure.textContent = response.status === 400 ? INVALID_FORM : this.config.handoff.failed;
     } catch (error) {
       console.error("[clinic-assistant]", error);
       f.failure.textContent = this.config.handoff.failed;
-      f.failure.hidden = false;
-      f.submit.textContent = "Send to the front desk";
-      delete f.submit.dataset.sending;
     }
+    f.failure.hidden = false;
+    f.submit.textContent = "Send to the front desk";
+    delete f.submit.dataset.sending;
   }
 
   private renderSent(): void {
@@ -650,11 +666,19 @@ export class AssistantWidget {
   }
 }
 
+const INVALID_FORM = "The front desk couldn't accept that. Check your email or phone number and try again.";
+
+/**
+ * Zod's email pattern (`z.regexes.email`), which the server checks with. Copied
+ * rather than imported to keep zod out of widget.js; a test keeps the two equal.
+ */
+export const EMAIL = /^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
+
 /** Mirrors the server's checks (src/handoff/schema.ts), so the visitor hears about a typo before sending. */
 export function contactError(value: string): string | null {
   if (!value) return "Add an email or a phone number, so the front desk can reply.";
   if (value.includes("@")) {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : "That email doesn't look right.";
+    return EMAIL.test(value) && value.length <= 254 ? null : "That email doesn't look right.";
   }
   const digits = value.match(/\d/g)?.length ?? 0;
   return /^[+()\d\s.-]+$/.test(value) && digits >= 7 && value.length <= 30

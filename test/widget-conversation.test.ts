@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { Conversation, MAX_MESSAGES, toBlocks } from "../widget/conversation.js";
-import { contactError } from "../widget/ui.js";
+import { contactError, EMAIL } from "../widget/ui.js";
 
 const priya = {
   slug: "priya-nair",
@@ -89,6 +90,22 @@ describe("Conversation", () => {
     expect(c.lastQuestion).toBe("Back pain");
   });
 
+  it("cuts a long reply to the API's length limit when sending it back", () => {
+    const c = new Conversation();
+    answer(c, "Full price list?", "x".repeat(2_600));
+    const { messages } = c.ask("Thanks. And parking?");
+    expect(messages[1]!.content).toHaveLength(2_000);
+  });
+
+  it("drops a turn's Book buttons when it ends in an error", () => {
+    const c = new Conversation();
+    const { reply } = c.ask("Back pain");
+    c.apply(reply, { type: "tier", tier: "concern", practitioners: [priya] });
+    c.apply(reply, { type: "text", text: "Two people" });
+    c.apply(reply, { type: "error", text: "Sorry, something went wrong." });
+    expect(reply).toMatchObject({ failed: true, practitioners: [], text: "Sorry, something went wrong." });
+  });
+
   it("trims a question to the API's length limit", () => {
     const c = new Conversation();
     expect(c.ask("x".repeat(2_500)).messages[0]!.content).toHaveLength(2_000);
@@ -110,7 +127,11 @@ describe("contactError", () => {
     expect(contactError(value)).toBeNull();
   });
 
-  it.each(["", "sam@", "sam@example", "555", "call me"])("rejects %j", (value) => {
+  it("checks emails with the same pattern as the server", () => {
+    expect(EMAIL.source).toBe(z.regexes.email.source);
+  });
+
+  it.each(["", "sam@", "sam@example", "555", "call me", "maría@gmail.com", "jo@x.c", "a..b@example.com"])("rejects %j", (value) => {
     expect(contactError(value)).not.toBeNull();
   });
 });

@@ -91,6 +91,7 @@ export class Conversation {
       case "error":
         reply.text = event.text;
         reply.failed = true;
+        reply.practitioners = [];
         break;
       case "done":
         reply.pending = false;
@@ -130,7 +131,9 @@ export class Conversation {
         }
         messages.push({ role: "user", content: item.text });
       } else if (!item.pending && !item.failed && item.text) {
-        messages.push({ role: "assistant", content: item.text });
+        // The API takes up to 2,000 characters per message, and a reply can be
+        // longer (a full price list). The start is enough context.
+        messages.push({ role: "assistant", content: item.text.slice(0, MAX_LENGTH) });
       }
     }
     let trimmed = messages.slice(-MAX_MESSAGES);

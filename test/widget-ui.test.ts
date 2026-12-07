@@ -110,6 +110,39 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("tidies up when the browser closes the sheet itself", async () => {
+    const trigger = document.getElementById("trigger")!;
+    widget.open({ opener: trigger });
+    $<HTMLDialogElement>("dialog").close();
+    await settle();
+    expect(widget.isOpen).toBe(false);
+    expect($(".launcher").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("goes back to the chat to show a prefill that arrives on the handoff form", () => {
+    widget.open();
+    $<HTMLButtonElement>(".links .link").click();
+    expect($("#ca-title").textContent).toBe("Ask the front desk");
+    widget.open({ prefill: "Who treats jaw pain?" });
+    expect($("#ca-title").textContent).toBe("Ask Upland");
+    expect($<HTMLTextAreaElement>("textarea").value).toBe("Who treats jaw pain?");
+  });
+
+  it("says the form wasn't accepted, not that sending failed, on a 400", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ error: "bad" }, { status: 400 }));
+    widget.open();
+    $<HTMLButtonElement>(".links .link").click();
+    $<HTMLTextAreaElement>("#ca-question").value = "Saturday?";
+    $<HTMLInputElement>("#ca-name").value = "Sam";
+    $<HTMLInputElement>("#ca-contact").value = "sam@example.com";
+    $<HTMLInputElement>("#ca-consent").click();
+    $<HTMLFormElement>("form.form").requestSubmit();
+    await vi.waitFor(() => expect($(".form [role=alert]").hidden).toBe(false));
+    expect($(".form [role=alert]").textContent).toContain("Check your email or phone number");
+    vi.restoreAllMocks();
+  });
+
   it("keeps Send disabled on the handoff form until consent is ticked", () => {
     widget.open();
     $<HTMLButtonElement>(".links .link").click();
