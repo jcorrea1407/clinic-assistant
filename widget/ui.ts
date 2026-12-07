@@ -25,6 +25,18 @@ interface VirtualKeyboard extends EventTarget {
 const virtualKeyboard = (): VirtualKeyboard | undefined =>
   (navigator as Navigator & { virtualKeyboard?: VirtualKeyboard }).virtualKeyboard;
 
+/** A floating keyboard that would leave less of the sheet than this floats over it instead. */
+const MIN_SHEET_ABOVE_FLOATING_KEYBOARD = 200;
+
+const isZoomed = (vv: VisualViewport): boolean => Math.abs(vv.scale - 1) > 0.01;
+
+/**
+ * The layout viewport's height. A page without a doctype reports its whole
+ * content height on documentElement, and the viewport's on body instead.
+ */
+const layoutViewportHeight = (): number =>
+  (document.compatMode === "BackCompat" ? document.body : document.documentElement).clientHeight;
+
 export class AssistantWidget {
   private readonly conversation = new Conversation();
   private readonly desktop = window.matchMedia(DESKTOP_QUERY);
@@ -312,8 +324,10 @@ export class AssistantWidget {
    * stays there, the same as without the API.
    */
   private keys: VirtualKeyboard | undefined;
-  /** The host page's overlaysContent, saved while the widget has it on. */
+  /** The host page's overlaysContent while the widget manages it; undefined once the page takes it back. */
   private hostOverlays: boolean | undefined;
+  /** The value the widget last wrote, to tell the page's own changes apart. */
+  private wrote: boolean | undefined;
   private readonly onViewport = () => {
     // Several resize/scroll events can arrive per frame while panning: apply once.
     if (this.frame) return;
@@ -321,28 +335,25 @@ export class AssistantWidget {
       this.frame = 0;
       const vv = window.visualViewport;
       if (!vv || !this.dialog.open) return;
-      // The layout viewport's height. scrollingElement, because a page without
-      // a doctype reports its whole content height on documentElement.
-      const layoutHeight = (document.scrollingElement ?? document.documentElement).clientHeight;
-      // Zoomed, the keyboard rect's units weren't measured on a phone: hand
-      // the keyboard back to the page's setting, so (unless the page overlays
-      // it itself) the visual viewport shrinks for it again, as without the API.
-      const zoomed = Math.abs(vv.scale - 1) > 0.01;
-      if (this.keys && this.hostOverlays !== undefined) {
-        const overlay = zoomed ? this.hostOverlays : true;
-        if (this.keys.overlaysContent !== overlay) this.keys.overlaysContent = overlay;
-      }
+      const zoomed = isZoomed(vv);
+      // A switch takes effect after this frame: measure in the next one.
+      if (this.steerKeyboard(zoomed)) return this.onViewport();
+      const layoutHeight = layoutViewportHeight();
       let bottom = vv.offsetTop + vv.height;
       // An overlaid keyboard leaves the visual viewport at full height, so its
-      // top edge is the bottom instead, docked or floating: a floating one
-      // shortens the sheet rather than covering the message box. The rect is
-      // assumed window-relative, so it's offset and scaled like the sheet; if
-      // the page overlays the keyboard itself while zoomed, the visible bottom
-      // caps it too.
+      // top edge is the bottom instead. Always for a docked keyboard, whose
+      // bottom is the page's (as measured in Brave and Edge). A floating one
+      // only if it leaves room for the sheet: higher up, it floats over the
+      // header, and the message box stays visible. The rect is assumed
+      // window-relative, so it's offset and scaled like the sheet; if the page
+      // overlays the keyboard itself while zoomed, the visible bottom caps it.
       const keys = this.keys?.overlaysContent ? this.keys.boundingRect : undefined;
       if (keys && keys.height > 0 && keys.top > 0) {
         const top = Math.min(vv.offsetTop + keys.top / vv.scale, layoutHeight);
-        bottom = zoomed ? Math.min(bottom, top) : top;
+        const docked = keys.bottom >= layoutHeight - 1;
+        if (docked || top - vv.offsetTop >= MIN_SHEET_ABOVE_FLOATING_KEYBOARD) {
+          bottom = zoomed ? Math.min(bottom, top) : top;
+        }
       }
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
       this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);
@@ -353,6 +364,27 @@ export class AssistantWidget {
     });
   };
 
+  /**
+   * Overlays the keyboard at 1x. Zoomed, the rect's units weren't measured on
+   * a phone, so the page's own setting applies and (unless the page overlays
+   * it itself) the visual viewport shrinks for the keyboard, as without the
+   * API. If the page changes the setting while the sheet is open, the widget
+   * leaves it to the page from then on. Returns whether it switched.
+   */
+  private steerKeyboard(zoomed: boolean): boolean {
+    if (!this.keys || this.hostOverlays === undefined) return false;
+    if (this.keys.overlaysContent !== this.wrote) {
+      this.hostOverlays = undefined;
+      this.wrote = undefined;
+      return false;
+    }
+    const overlay = zoomed ? this.hostOverlays : true;
+    if (overlay === this.wrote) return false;
+    this.keys.overlaysContent = overlay;
+    this.wrote = overlay;
+    return true;
+  }
+
   private trackKeyboard(on: boolean): void {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -361,7 +393,8 @@ export class AssistantWidget {
       this.keys ??= virtualKeyboard();
       if (this.keys && this.hostOverlays === undefined) {
         this.hostOverlays = this.keys.overlaysContent;
-        this.keys.overlaysContent = true;
+        this.wrote = this.hostOverlays;
+        this.steerKeyboard(isZoomed(vv));
       }
       this.keys?.addEventListener("geometrychange", this.onViewport);
       vv.addEventListener("resize", this.onViewport);
@@ -371,13 +404,14 @@ export class AssistantWidget {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
       this.keys?.removeEventListener("geometrychange", this.onViewport);
-      // If the host page has turned it off since, that stays. (A host that set
-      // true itself while the sheet was open gets its earlier value back.)
-      if (this.keys && this.hostOverlays !== undefined && this.keys.overlaysContent) {
+      // Only if it's still what the widget wrote. (A page that set the same
+      // value itself while the sheet was open gets its earlier value back.)
+      if (this.keys && this.hostOverlays !== undefined && this.keys.overlaysContent === this.wrote) {
         this.keys.overlaysContent = this.hostOverlays;
       }
       this.keys = undefined;
       this.hostOverlays = undefined;
+      this.wrote = undefined;
       if (this.frame) cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.dialog.classList.remove("fitted", "covered");

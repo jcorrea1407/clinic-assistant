@@ -169,6 +169,18 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
     expect(placement()).toEqual({ top: "0px", height: "300px" });
   });
 
+  it("lets a floating keyboard high on the screen float over the header rather than squash the sheet", () => {
+    keys.show(40, 220);
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "780px" });
+  });
+
+  it("always uses a docked keyboard, even one that leaves little room (landscape)", () => {
+    keys.show(120, 660);
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "120px" });
+  });
+
   it("never places the sheet's bottom below the layout viewport", () => {
     keys.boundingRect = new DOMRect(0, 900, 390, 280);
     keys.dispatchEvent(new Event("geometrychange"));
@@ -182,12 +194,32 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
     vv.set({ height: 200, offsetTop: 300, scale: 2 });
     nextFrame();
     expect(keys.overlaysContent).toBe(false);
+    // Measured a frame after the switch, once the browser has applied it.
+    nextFrame();
     expect(placement()).toEqual({ top: "300px", height: "200px" });
     // Back to 1x: overlaid again, on the keyboard's top.
     vv.set({ height: 780, offsetTop: 0, scale: 1 });
     nextFrame();
     expect(keys.overlaysContent).toBe(true);
+    nextFrame();
     expect(placement()).toEqual({ top: "0px", height: "500px" });
+  });
+
+  it("doesn't overlay the keyboard at all when the sheet opens on a zoomed page", () => {
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    vv.set({ height: 390, offsetTop: 300, scale: 2 });
+    const writes: boolean[] = [];
+    let value = false;
+    Object.defineProperty(keys, "overlaysContent", {
+      get: () => value,
+      set: (next: boolean) => writes.push((value = next)),
+      configurable: true,
+    });
+    widget.open();
+    nextFrame();
+    nextFrame();
+    expect(writes).toEqual([]);
   });
 
   it("converts the keyboard's top when the page overlays it itself while zoomed, capped by the visible bottom", () => {
@@ -228,8 +260,14 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
     expect(placement()).toEqual({ top: "", height: "" });
   });
 
-  it("keeps a value the host page set while the sheet was open", () => {
+  it("leaves the setting to the host page once it changes it while the sheet is open", () => {
     keys.overlaysContent = false; // The host page turned it off itself.
+    // The switch resizes the visual viewport; the widget doesn't take it back.
+    vv.set({ height: 450 });
+    nextFrame();
+    nextFrame();
+    expect(keys.overlaysContent).toBe(false);
+    expect(placement()).toEqual({ top: "0px", height: "450px" });
     widget.close();
     vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
     expect(keys.overlaysContent).toBe(false);
