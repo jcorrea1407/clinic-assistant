@@ -327,11 +327,13 @@ export class AssistantWidget {
       const vv = window.visualViewport;
       if (!vv || !this.dialog.open) return;
       let bottom = vv.offsetTop + vv.height;
-      // An overlaid keyboard leaves the visual viewport at full height: stop at
-      // its top. It's reported against the window, which shows the visual
-      // viewport: offset and scale it into layout coordinates, like the sheet.
+      // With the keyboard overlaid, its top edge is the bottom, in place of the
+      // visual viewport's: Brave's ends short of the keyboard, which is the gap.
+      // Assumed to be reported against the window, which shows the visual
+      // viewport, so it's offset and scaled into layout coordinates like the
+      // sheet. The ?ca-debug readout checks that on a zoomed phone.
       const keys = this.hostOverlays === undefined ? undefined : this.keys?.boundingRect;
-      if (keys && keys.height > 0 && keys.top > 0) bottom = Math.min(bottom, vv.offsetTop + keys.top / vv.scale);
+      if (keys && keys.height > 0 && keys.top > 0) bottom = vv.offsetTop + keys.top / vv.scale;
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
       this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);
       this.dialog.classList.add("fitted");
@@ -381,7 +383,8 @@ export class AssistantWidget {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
       this.keys?.removeEventListener("geometrychange", this.onViewport);
-      // Unless the host page has changed it since: then its newer value stays.
+      // If the host page has turned it off since, that stays. (A host that set
+      // true itself while the sheet was open gets its earlier value back.)
       if (this.keys && this.hostOverlays !== undefined && this.keys.overlaysContent) {
         this.keys.overlaysContent = this.hostOverlays;
       }

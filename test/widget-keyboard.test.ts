@@ -156,16 +156,17 @@ describe("the keyboard trial flags (?ca-vk, ?ca-debug)", () => {
   it("with ?ca-vk, overlay the keyboard and sit the sheet on its top edge", () => {
     reopen("https://site.test/?ca-vk");
     expect(keys.overlaysContent).toBe(true);
-    // The Brave case: the visual viewport ends 50px above the keyboard.
-    vv.set({ height: 450 });
+    // Overlaid, the visual viewport keeps its full height: the keyboard's top is the bottom.
     keys.show(500.5, 279.5);
     nextFrame();
-    expect(placement()).toEqual({ top: "0px", height: "450px" });
-    // Overlaid, the visual viewport keeps its full height: the keyboard's top wins.
-    vv.set({ height: 780 });
+    expect(placement()).toEqual({ top: "0px", height: "500.5px" });
+    // The Brave case: the visual viewport ends 50px above the keyboard. The keyboard still wins.
+    vv.set({ height: 450.5 });
     nextFrame();
     expect(placement()).toEqual({ top: "0px", height: "500.5px" });
     expect(dialog.classList.contains("covered")).toBe(true);
+    // The keyboard goes away: back to the visual viewport.
+    vv.set({ height: 780 });
     keys.show(0, 0);
     nextFrame();
     expect(placement()).toEqual({ top: "0px", height: "780px" });
