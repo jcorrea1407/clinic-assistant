@@ -175,9 +175,9 @@ dialog.sheet.shown { transform: translateY(0); }
  */
 dialog.sheet.fitted {
   --ca-sheet-height: min(720px, 85dvh, var(--ca-vv-height));
-  inset: calc(var(--ca-vv-top) + var(--ca-vv-height) - var(--ca-sheet-height)) auto auto var(--ca-vv-left);
-  width: var(--ca-vv-width);
+  inset: calc(var(--ca-vv-top) + var(--ca-vv-height) - var(--ca-sheet-height)) 0 auto 0;
 }
+dialog.sheet.covered footer { padding-bottom: 16px; }
 /* The scrim (::backdrop) is in backdropStyles(): before 2023 it didn't inherit custom properties. */
 
 /* Desktop: a 400 x 640 panel docked bottom-right, above the launcher. */
