@@ -158,15 +158,26 @@ dialog[open] { display: flex; }
 
 /* Phone: a bottom sheet over a scrim, up to 85% of the screen. */
 dialog.sheet {
-  inset: auto 0 var(--ca-keyboard, 0px) 0;
+  --ca-sheet-height: min(720px, 85dvh);
+  inset: auto 0 0 0;
   width: 100%;
-  height: min(720px, 85dvh, var(--ca-visible, 100dvh));
+  height: var(--ca-sheet-height);
   border-width: 1px 0 0;
   border-radius: var(--ca-radius) var(--ca-radius) 0 0;
   transform: translateY(100%);
   transition: transform 500ms var(--ca-ease-drawer);
 }
 dialog.sheet.shown { transform: translateY(0); }
+/*
+ * Placed from the visible area (onViewport in ui.ts): the bottom edge on the
+ * visible bottom, so a keyboard never covers it, and the height capped by what's
+ * visible. Without visualViewport the plain rule above applies.
+ */
+dialog.sheet.fitted {
+  --ca-sheet-height: min(720px, 85dvh, var(--ca-vv-height));
+  inset: calc(var(--ca-vv-top) + var(--ca-vv-height) - var(--ca-sheet-height)) 0 auto 0;
+}
+dialog.sheet.covered footer { padding-bottom: 16px; }
 /* The scrim (::backdrop) is in backdropStyles(): before 2023 it didn't inherit custom properties. */
 
 /* Desktop: a 400 x 640 panel docked bottom-right, above the launcher. */

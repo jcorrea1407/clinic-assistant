@@ -14,7 +14,7 @@ export interface OpenOptions {
 type View = "chat" | "handoff" | "sent";
 
 /** Longer than the longest transition, in case `transitionend` never fires (a hidden tab, reduced motion). */
-const CLOSE_FALLBACK_MS = 600;
+export const CLOSE_FALLBACK_MS = 600;
 
 export class AssistantWidget {
   private readonly conversation = new Conversation();
@@ -275,15 +275,36 @@ export class AssistantWidget {
 
   /**
    * Phones put the on-screen keyboard over the page without resizing it, which
-   * would cover the message box. Lift the sheet above the keyboard and fit it
-   * into what's still visible.
+   * would cover the message box. So while the sheet is open, its vertical
+   * placement comes from the visible area (the visual viewport) alone: the
+   * bottom edge sits on the visible bottom, and the CSS (dialog.sheet.fitted)
+   * keeps the design's height cap, min(720px, 85dvh), within what's visible.
+   * Width stays 100%: following a zoomed view sideways would shrink the
+   * sheet's layout to a sliver.
+   *
+   * Fixed and top-layer boxes are placed against the layout viewport, and
+   * vv.offsetTop converts the visible area into those coordinates. Nothing
+   * depends on window.innerHeight: a bottom offset worked out from it left a
+   * gap above the keyboard on Android Chrome, where the address bar makes it
+   * differ (Galaxy S25, 2026-12-07). Values stay unrounded, so the sheet meets
+   * the keyboard exactly.
    */
+  private frame = 0;
   private readonly onViewport = () => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    const keyboard = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-    this.dialog.style.setProperty("--ca-keyboard", `${Math.round(keyboard)}px`);
-    this.dialog.style.setProperty("--ca-visible", `${Math.round(vv.height)}px`);
+    // Several resize/scroll events can arrive per frame while panning: apply once.
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const vv = window.visualViewport;
+      if (!vv || !this.dialog.open) return;
+      this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
+      this.dialog.style.setProperty("--ca-vv-height", `${vv.height}px`);
+      this.dialog.classList.add("fitted");
+      // Something (a keyboard) covers the bottom of the screen: the footer
+      // doesn't need the home-indicator inset, which would show as a gap.
+      const layoutHeight = document.documentElement.clientHeight;
+      this.dialog.classList.toggle("covered", vv.offsetTop + vv.height < layoutHeight - 1);
+    });
   };
 
   private trackKeyboard(on: boolean): void {
@@ -296,8 +317,11 @@ export class AssistantWidget {
     } else {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
-      this.dialog.style.removeProperty("--ca-keyboard");
-      this.dialog.style.removeProperty("--ca-visible");
+      if (this.frame) cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.dialog.classList.remove("fitted", "covered");
+      this.dialog.style.removeProperty("--ca-vv-top");
+      this.dialog.style.removeProperty("--ca-vv-height");
     }
   }
 
