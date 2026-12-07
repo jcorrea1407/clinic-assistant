@@ -1,18 +1,20 @@
 # clinic-assistant
 
-A front-desk assistant for clinics. It answers questions from a clinic's own fact sheet, routes a concern to the practitioner who treats it, shows a fixed emergency message for red flags, and hands everything else to the front desk. Each clinic is a client with its own config. It is deployed as Vercel Functions and embedded with a script-tag widget (coming in a later change).
+A front-desk assistant for clinics. It answers questions from a clinic's own fact sheet, routes a concern to the practitioner who treats it, shows a fixed emergency message for red flags, and hands everything else to the front desk. Each clinic is a client with its own config. It is deployed as Vercel Functions and embedded with a script-tag widget.
 
 Upland Physio, Chiro & Massage, a made-up clinic, is the first client. It runs on OpenAI's `gpt-6.2-sol` at low effort, chosen by the [model comparison](#model-comparison).
 
 ## Status
 
-Built: per-client config, a validated fact sheet, the model provider seam, a health endpoint, the chat endpoint and the front-desk handoff. Not yet built: the widget.
+Built: per-client config, a validated fact sheet, the model provider seam, a health endpoint, the chat endpoint, the front-desk handoff and the widget. Not yet built: reading facts from the live Webflow CMS (portfolio #82).
 
 | Endpoint | What it does |
 |---|---|
 | `GET /api/health` | Loads and validates every client, returns each client's `id` and `model`. Never calls the model. |
 | `POST /api/chat` | One visitor turn, streamed as server-sent events. See [Chat](#chat). |
 | `POST /api/handoff` | Emails a visitor's question to the client's front desk, with their consent. Never calls the model. See [Front-desk handoff](#front-desk-handoff). |
+| `GET /api/widget?client=<id>` | The widget's settings and wording. Never calls the model. See [Widget](#widget). |
+| `GET /widget.js` | The widget itself, a static file built from `widget/`. |
 
 ## Chat
 
@@ -28,10 +30,10 @@ Limits: 1–20 messages, each up to 2,000 characters, and the last one must be f
 
 | Event | Meaning |
 |---|---|
-| `{ "type": "tier", "tier", "practitioners" }` | Always first, unless there's an error. `practitioners` is `[{ slug, label, bookingUrl }]`; the widget renders them as booking buttons. |
+| `{ "type": "tier", "tier", "practitioners" }` | Always first, unless there's an error. `practitioners` is `[{ slug, label, name, title, bookingUrl }]`, where `label` is "Dr. Priya Nair, chiropractor", `name` is "Dr. Priya Nair" and `title` is "Chiropractor"; the widget renders them as booking buttons. |
 | `{ "type": "text", "text" }` | A piece of the reply. Append it. |
 | `{ "type": "replace", "text" }` | Throw away the text so far this turn and show this instead. Sent when the reply is declined or cut off (a fixed message), or with `""` when a fallback model takes over partway, in which case its `text` events follow. |
-| `{ "type": "error", "text" }` | A fixed message to show instead of a reply. |
+| `{ "type": "error", "text" }` | A fixed message to show instead of a reply, replacing any text so far: the turn failed. The widget drops that turn's Book buttons and leaves it out of the history it sends. |
 | `{ "type": "done", "ended" }` | Always last. `ended: true` means the conversation is over: stop taking input. |
 
 ### The three tiers
@@ -146,7 +148,40 @@ Required: `client`, `consent`, `question` and `name`, plus `email` or `phone`. O
 
 **MailTransport.** Only `src/mail/resend.ts` imports the Resend SDK. Without `RESEND_API_KEY`, it refuses to send anywhere, so a visitor is never told a message went when it didn't. For local development, `MAIL_LOG_ONLY=1` prints the email to the terminal instead; it is ignored on Vercel.
 
-Rate limiting will be set with Vercel's firewall when the site ships, and CORS when the widget is built.
+Rate limiting will be set with Vercel's firewall when the site ships.
+
+## Widget
+
+One script tag on the clinic's site:
+
+```html
+<script src="https://<this deployment>/widget.js" data-client="upland" defer></script>
+```
+
+It adds a launcher button ("Ask a question", bottom right) and renders everything inside a **Shadow DOM**, so the site's CSS can't reach the widget and the widget's can't reach the site. It uses the site's fonts if they're loaded and falls back to system fonts. The API is wherever `widget.js` came from; `data-api="https://…"` overrides that.
+
+**Opening it from the page.** Any element with `data-assistant-open` opens the widget when clicked. Add `data-assistant-prefill="I'm not sure who to see."` to put that text in the message box; it isn't sent until the visitor presses send. Scripts can call `ClinicAssistant.open({ prefill })` and `ClinicAssistant.close()`. A trigger link with a real `href` still goes there if it's clicked before the widget has loaded (or if it never loads), and Ctrl/Cmd/Shift-clicks keep their usual meaning; give Ask links `href="#"`. In Webflow, both attributes go on a link under Element settings → Custom attributes.
+
+**Layout.** Below 768px wide it's a bottom sheet over a scrim, up to 85% of the screen, lifted above the on-screen keyboard. From 768px it's a 400 × 640 panel docked bottom-right, above the launcher, and the page stays usable. The design is Upland's Figma file, page "Widget · states".
+
+**What it shows.**
+- The intro and up to four suggested questions, then the conversation. Replies stream in.
+- After a routing reply, a row per practitioner with a Book button (`bookingUrl`), and "Not sure which? Ask the front desk".
+- A red flag shows the fixed message on a dark panel with call links (`emergency` in the config), and the message box locks until "Start a new chat".
+- **Ask the front desk** opens the handoff form: the question (prefilled with the visitor's last message), name, email or phone, an optional preferred time, the consent box, and Send, which stays disabled until the box is ticked. If the last routing named exactly one practitioner, the handoff is tagged with them.
+- If a request fails, the fixed failure text (call 911 if it may be an emergency, otherwise the front desk's number).
+
+**Accessibility.** The panel is a `<dialog>` named by its heading: modal on a phone (the page behind is inert), non-modal on a desktop. Esc closes it and focus returns to whatever opened it. Each reply is announced to screen readers once it's complete, not word by word; a red flag is announced as an alert. Every control has a label, and keyboard focus shows a double ring.
+
+**Motion.** Transform and opacity only. The sheet rises (500 ms, drawer curve) and the scrim fades; the desktop panel fades and rises 8px (200 ms). Messages fade in and rise 8px, and Book rows follow 60 ms apart. The red flag appears at once. With reduced motion, everything is a plain fade and nothing pulses.
+
+**Settings** live in the client's config under `widget`: the title, intro, suggestions, placeholder, launcher label and whether to show the launcher, the emergency call rows, the concept-site notes, the allowed origins and the theme (colours, fonts, display weight, radius), which mirrors the site's Brand variables. The handoff wording comes from `src/handoff/copy.ts`, the same copy the server uses.
+
+**CORS.** Each client lists the sites allowed to call the API from a browser in `widget.allowedOrigins`. A preflight from any configured origin passes; the real request must come from an origin of the client it names, or it gets a `403`. Same-origin requests (the test page) and requests without an `Origin` header (curl, the eval) pass. This keeps other sites' pages from using the API; it isn't access control, since anything outside a browser can send any `Origin`.
+
+**Nothing is stored.** The conversation lives in the page's memory and is gone when the visitor reloads or moves to another page.
+
+**Trying it locally.** `npm run dev` serves `public/`, `dev/` and the API on http://localhost:3000, rebuilding `widget.js` on every change. Open `/demo.html` (in `dev/`, so it never deploys), a plain page with deliberately clashing styles and the three ways to open the widget. Chat calls the real model, so it needs the key in `.env`; handoffs are printed, not sent.
 
 ## Setup
 
@@ -155,7 +190,8 @@ Needs Node.js 20 or later locally (Vercel runs Node 24, set in `package.json` `e
 ```bash
 npm install
 npm test          # vitest; never calls the API
-npm run build     # type-check, then validate every client config and fact sheet
+npm run build     # type-check, validate every client config and fact sheet, build widget.js
+npm run dev       # the API and the widget's test page on http://localhost:3000/demo.html
 ```
 
 ### Environment variables
@@ -189,6 +225,11 @@ src/chat/handler.ts           request validation and server-sent events
 src/prompt/system.ts          the system prompt: rules plus the fact sheet
 api/handoff.ts                POST handler; the logic is in src/handoff/
 src/handoff/                  request schema, the email, the visitor-facing copy
+api/widget.ts                 GET handler for the widget's settings; the logic is in src/widget/
+src/widget/                   the settings the widget fetches, and the types it shares with the server
+src/http/cors.ts              CORS for every endpoint the widget calls
+widget/                       the widget, built into public/widget.js by esbuild
+dev/demo.html                 the widget's test page, served by npm run dev only
 src/mail/                     MailTransport interface and the Resend adapter
 clients/index.ts              the list of clients
 clients/<id>/config.ts        one client's config
@@ -197,6 +238,8 @@ src/config/                   config schema and loader
 src/facts/                    fact-sheet schema, FactSource, label helpers
 src/model/                    ModelProvider interface, the Anthropic and OpenAI adapters
 scripts/check-config.ts       runs in the build
+scripts/build-widget.ts       runs in the build, after the config check
+scripts/dev.ts                npm run dev: a local stand-in for Vercel
 eval/                         the 40-case test set and model comparison (see eval/RESULTS.md)
 ```
 
@@ -220,6 +263,6 @@ The OpenAI adapter uses the Responses API the same way: the note goes last as a 
 
 ## Adding a client
 
-1. Create `clients/<id>/config.ts` (copy `clients/upland/config.ts`) and its `fact-sheet.json`.
+1. Create `clients/<id>/config.ts` (copy `clients/upland/config.ts`) and its `fact-sheet.json`. Set `widget.allowedOrigins` to the clinic's site and `widget.theme` to its brand.
 2. Add it to `clients/index.ts`.
 3. Run `npm run build`. It names the client and field for any error.

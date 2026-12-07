@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import uplandSheet from "../clients/upland/fact-sheet.json" with { type: "json" };
 import { classificationSchema, runTurn, type ChatEvent } from "../src/chat/turn.js";
 import { parseFactSheet } from "../src/facts/source.js";
@@ -54,8 +54,20 @@ describe("a concern", () => {
         type: "tier",
         tier: "concern",
         practitioners: [
-          { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", bookingUrl: "/book?with=priya-nair" },
-          { slug: "daniel-reyes", label: "Daniel Reyes, physiotherapist", bookingUrl: "/book?with=daniel-reyes" },
+          {
+            slug: "priya-nair",
+            label: "Dr. Priya Nair, chiropractor",
+            name: "Dr. Priya Nair",
+            title: "Chiropractor",
+            bookingUrl: "/book?with=priya-nair",
+          },
+          {
+            slug: "daniel-reyes",
+            label: "Daniel Reyes, physiotherapist",
+            name: "Daniel Reyes",
+            title: "Physiotherapist",
+            bookingUrl: "/book?with=daniel-reyes",
+          },
         ],
       },
       { type: "text", text: "You can " },
@@ -166,6 +178,24 @@ describe("failures", () => {
       { type: "replace", text: "Sorry, my answer was cut short. You can ask the front desk at 403-555-0142." },
       { type: "done", ended: false },
     ]);
+  });
+
+  it("ends a reply whose stream throws with the fixed failure as an error", async () => {
+    const { provider } = fakeProvider({});
+    provider.stream = async function* () {
+      yield { type: "text", text: "Half an an" };
+      throw new Error("connection reset");
+    };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await turn(provider);
+    expect(events.slice(-2)).toEqual([
+      {
+        type: "error",
+        text: "Sorry, something went wrong on my side. If this may be an emergency, call 911. Otherwise, please call the front desk at 403-555-0142.",
+      },
+      { type: "done", ended: false },
+    ]);
+    vi.restoreAllMocks();
   });
 
   it("replaces a reply that was declined mid-stream", async () => {

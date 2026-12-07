@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>clinic-assistant · widget test page</title>
+<!-- The widget uses the page's fonts, as it would on the clinic's site. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Spectral:wght@300&display=swap">
+<style>
+  /* Deliberately hostile site styles: none of them should reach the widget. */
+  * { letter-spacing: 0.05em; }
+  button { background: hotpink; border: 4px dashed red; font: 700 22px/1 cursive; }
+  p { color: #c00; margin: 2em 0; }
+  a { color: rebeccapurple; }
+
+  body { margin: 0; padding: 24px 16px 120px; font-family: system-ui, sans-serif; background: #f3f2ee; color: #24262a; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-weight: 400; }
+  .tall { height: 120vh; border-left: 1px dashed #bdbab2; margin: 24px 0; padding-left: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Widget test page</h1>
+  <p>A plain HTML page with the widget's script tag and deliberately clashing styles. The widget should look the same as on the clinic's site.</p>
+  <ul>
+    <li><a href="#" data-assistant-open>Ask us (opens empty)</a></li>
+    <li><a href="#" data-assistant-open data-assistant-prefill="I'm not sure which practitioner I need.">Not sure which? Ask us →</a> (opens with text in the box)</li>
+    <li><button type="button" onclick="ClinicAssistant.open({ prefill: 'What are your hours on Saturday?' })">ClinicAssistant.open()</button></li>
+  </ul>
+  <div class="tall">Scroll space, to check the page doesn't scroll behind the sheet on a phone.</div>
+  <a href="#">A link after the widget's trigger, for checking focus order</a>
+</main>
+<script src="/widget.js" data-client="upland" defer></script>
+</body>
+</html>

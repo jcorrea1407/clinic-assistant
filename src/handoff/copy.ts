@@ -10,9 +10,17 @@ export function consentLine(clinicName: string): string {
   return `We'll email your question, name and contact details to the front desk at ${clinicName} so they can reply. Nothing is kept on this site.`;
 }
 
+export function replyTime(facts: PublicFactSheet): string {
+  return clinicFact(facts, "reply-time") ?? "The front desk will reply as soon as they can.";
+}
+
+/** The confirmation without its opening "Sent.", which the widget sets as a heading. */
+export function confirmationBody(facts: PublicFactSheet): string {
+  return `${replyTime(facts)} They can help with booking and questions about the clinic, not treatment advice.`;
+}
+
 export function confirmation(facts: PublicFactSheet): string {
-  const replyTime = clinicFact(facts, "reply-time") ?? "The front desk will reply as soon as they can.";
-  return `Sent. ${replyTime} They can help with booking and questions about the clinic, not treatment advice.`;
+  return `Sent. ${confirmationBody(facts)}`;
 }
 
 export function sendFailed(facts: PublicFactSheet): string {
