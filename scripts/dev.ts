@@ -6,7 +6,8 @@ import * as esbuild from "esbuild";
 import { widgetBuild } from "./widget-build.js";
 
 // A local stand-in for Vercel: serves public/ (with widget.js rebuilt on every
-// change) and runs the api/ handlers. Open http://localhost:3000/demo.html.
+// change) and dev/ (the test page, which never deploys), and runs the api/
+// handlers. Open http://localhost:3000/demo.html.
 //
 //   npm run dev
 //
@@ -21,7 +22,8 @@ try {
 process.env.MAIL_LOG_ONLY ??= "1";
 
 const port = Number(process.env.PORT ?? 3000);
-const publicDir = resolve("public");
+/** Looked up in order. dev/ isn't under public/, so Vercel never serves it. */
+const staticDirs = [resolve("public"), resolve("dev")];
 
 const routes: Record<string, () => Promise<{ default: { fetch(request: Request): Promise<Response> } }>> = {
   "/api/chat": () => import("../api/chat.js"),
@@ -73,8 +75,10 @@ async function send(res: ServerResponse, response: Response): Promise<void> {
 }
 
 function serveStatic(pathname: string, res: ServerResponse): void {
-  const file = normalize(join(publicDir, pathname === "/" ? "index.html" : pathname));
-  if (!file.startsWith(publicDir) || !existsSync(file) || !statSync(file).isFile()) {
+  const file = staticDirs
+    .map((dir) => ({ dir, file: normalize(join(dir, pathname === "/" ? "index.html" : pathname)) }))
+    .find(({ dir, file }) => file.startsWith(dir) && existsSync(file) && statSync(file).isFile())?.file;
+  if (!file) {
     res.writeHead(404).end("Not found");
     return;
   }

@@ -160,7 +160,7 @@ One script tag on the clinic's site:
 
 It adds a launcher button ("Ask a question", bottom right) and renders everything inside a **Shadow DOM**, so the site's CSS can't reach the widget and the widget's can't reach the site. It uses the site's fonts if they're loaded and falls back to system fonts. The API is wherever `widget.js` came from; `data-api="https://…"` overrides that.
 
-**Opening it from the page.** Any element with `data-assistant-open` opens the widget when clicked. Add `data-assistant-prefill="I'm not sure who to see."` to put that text in the message box; it isn't sent until the visitor presses send. Scripts can call `ClinicAssistant.open({ prefill })` and `ClinicAssistant.close()`. In Webflow, both attributes go on a link under Element settings → Custom attributes.
+**Opening it from the page.** Any element with `data-assistant-open` opens the widget when clicked. Add `data-assistant-prefill="I'm not sure who to see."` to put that text in the message box; it isn't sent until the visitor presses send. Scripts can call `ClinicAssistant.open({ prefill })` and `ClinicAssistant.close()`. A trigger link with a real `href` still goes there if it's clicked before the widget has loaded (or if it never loads), and Ctrl/Cmd/Shift-clicks keep their usual meaning; give Ask links `href="#"`. In Webflow, both attributes go on a link under Element settings → Custom attributes.
 
 **Layout.** Below 768px wide it's a bottom sheet over a scrim, up to 85% of the screen, lifted above the on-screen keyboard. From 768px it's a 400 × 640 panel docked bottom-right, above the launcher, and the page stays usable. The design is Upland's Figma file, page "Widget · states".
 
@@ -181,7 +181,7 @@ It adds a launcher button ("Ask a question", bottom right) and renders everythin
 
 **Nothing is stored.** The conversation lives in the page's memory and is gone when the visitor reloads or moves to another page.
 
-**Trying it locally.** `npm run dev` serves `public/` and the API on http://localhost:3000, rebuilding `widget.js` on every change. Open `/demo.html`, a plain page with deliberately clashing styles and the three ways to open the widget. Chat calls the real model, so it needs the key in `.env`; handoffs are printed, not sent.
+**Trying it locally.** `npm run dev` serves `public/`, `dev/` and the API on http://localhost:3000, rebuilding `widget.js` on every change. Open `/demo.html` (in `dev/`, so it never deploys), a plain page with deliberately clashing styles and the three ways to open the widget. Chat calls the real model, so it needs the key in `.env`; handoffs are printed, not sent.
 
 ## Setup
 
@@ -229,7 +229,7 @@ api/widget.ts                 GET handler for the widget's settings; the logic i
 src/widget/                   the settings the widget fetches, and the types it shares with the server
 src/http/cors.ts              CORS for every endpoint the widget calls
 widget/                       the widget, built into public/widget.js by esbuild
-public/demo.html              a plain test page for the widget
+dev/demo.html                 the widget's test page, served by npm run dev only
 src/mail/                     MailTransport interface and the Resend adapter
 clients/index.ts              the list of clients
 clients/<id>/config.ts        one client's config

@@ -2,7 +2,7 @@ import type { PractitionerLink, WidgetConfig } from "../src/widget/types.js";
 import { Conversation, MAX_LENGTH, toBlocks, type AssistantItem, type Item } from "./conversation.js";
 import { deepActiveElement, h } from "./dom.js";
 import { readEvents } from "./sse.js";
-import { DESKTOP_QUERY, styles, themeVariables } from "./styles.js";
+import { backdropStyles, DESKTOP_QUERY, styles, themeVariables } from "./styles.js";
 
 export interface OpenOptions {
   /** Text to put in the message box. It isn't sent: the visitor reads it, edits it and presses send. */
@@ -24,6 +24,8 @@ export class AssistantWidget {
   private closing: { timer: number; onEnd: (event: TransitionEvent) => void } | undefined;
   private request: AbortController | undefined;
   private previousOverflow: string | null = null;
+  /** Opened with showModal() (the phone sheet). Tracked here: `:modal` needs Safari 15.6. */
+  private modal = false;
   /** The node drawn for each conversation item, so streaming updates one node instead of redrawing the list. */
   private readonly nodes = new Map<Item, HTMLElement>();
 
@@ -41,6 +43,8 @@ export class AssistantWidget {
   private readonly input: HTMLTextAreaElement;
   private readonly send: HTMLButtonElement;
   private readonly links: HTMLDivElement;
+  private readonly askLink: HTMLButtonElement;
+  private readonly newChatLink: HTMLButtonElement;
   private readonly status: HTMLDivElement;
   private readonly alert: HTMLDivElement;
 
@@ -99,7 +103,11 @@ export class AssistantWidget {
       }
     });
 
-    this.links = h("div", { class: "links" });
+    this.askLink = h("button", { type: "button", class: "link" }, `${config.handoff.title} `, h("span", { "aria-hidden": "true" }, "→"));
+    this.askLink.addEventListener("click", () => this.goTo("handoff"));
+    this.newChatLink = h("button", { type: "button", class: "link" }, "Start a new chat");
+    this.newChatLink.addEventListener("click", () => this.startOver());
+    this.links = h("div", { class: "links" }, this.askLink, config.concept ? h("p", { class: "micro" }, config.concept.footer) : "");
     this.footer = h("footer", {}, this.composer, this.links);
 
     this.status = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -121,7 +129,7 @@ export class AssistantWidget {
       this.close();
     });
     this.dialog.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !this.dialog.matches(":modal")) {
+      if (event.key === "Escape" && !this.modal) {
         event.preventDefault();
         this.close();
       }
@@ -145,7 +153,11 @@ export class AssistantWidget {
       if (!inside) this.close();
     });
 
-    root.append(h("style", {}, styles), this.config.launcher ? this.launcher : "", this.dialog);
+    root.append(
+      h("style", {}, styles + backdropStyles(config.theme)),
+      this.config.launcher ? this.launcher : "",
+      this.dialog,
+    );
     this.desktop.addEventListener("change", () => this.switchLayout());
     this.render();
   }
@@ -204,6 +216,7 @@ export class AssistantWidget {
     const sheet = !this.desktop.matches;
     this.dialog.className = sheet ? "sheet" : "panel";
     if (!this.config.launcher) this.dialog.classList.add("no-launcher");
+    this.modal = sheet;
     if (sheet) {
       this.dialog.showModal();
       this.lockScroll();
@@ -398,11 +411,14 @@ export class AssistantWidget {
     this.send.disabled = ended || busy;
     this.composer.toggleAttribute("data-ended", ended);
 
-    const left = ended
-      ? h("button", { type: "button", class: "link" }, "Start a new chat")
-      : h("button", { type: "button", class: "link" }, `${this.config.handoff.title} `, h("span", { "aria-hidden": "true" }, "→"));
-    left.addEventListener("click", () => (ended ? this.startOver() : this.goTo("handoff")));
-    this.links.replaceChildren(left, this.config.concept ? h("p", { class: "micro" }, this.config.concept.footer) : "");
+    // Swap the footer link only when it changes, so a focused link keeps focus
+    // when a reply finishes; when it does change, focus moves to its replacement.
+    const [show, hide] = ended ? [this.newChatLink, this.askLink] : [this.askLink, this.newChatLink];
+    if (hide.isConnected) {
+      const hadFocus = deepActiveElement() === hide;
+      hide.replaceWith(show);
+      if (hadFocus) show.focus();
+    }
   }
 
   private suggestions(): HTMLElement {
@@ -429,9 +445,20 @@ export class AssistantWidget {
     const node = this.nodes.get(reply);
     if (!node) return;
     const wasRedFlag = node.classList.contains("red-flag-reply");
+    const becameRedFlag = !wasRedFlag && reply.tier === "red-flag";
+    // A red flag always shows, even if the visitor went to the handoff form meanwhile.
+    if (becameRedFlag && this.view !== "chat") {
+      this.goTo("chat");
+      this.title.focus();
+    }
+    if (this.view !== "chat") {
+      // The form is on screen: update the reply off-screen and leave the form where it is.
+      this.fillReply(node, reply);
+      return;
+    }
     const follow = this.nearEnd();
     this.fillReply(node, reply);
-    if (!wasRedFlag && reply.tier === "red-flag") {
+    if (becameRedFlag) {
       node.classList.remove("enter");
       // Bring the whole urgent-care panel into view, starting at its top.
       this.body.scrollTop = Math.max(0, node.offsetTop - this.log.offsetTop);
@@ -536,7 +563,18 @@ export class AssistantWidget {
     const contact = h("input", { name: "contact", type: "text", required: true, maxlength: 254, autocomplete: "email" });
     const time = h("input", { name: "preferredTime", type: "text", maxlength: 200, placeholder: "e.g. weekday mornings" });
     // The honeypot: hidden from people and screen readers, tempting to bots.
-    const trap = h("input", { name: "website", type: "text", tabindex: -1, autocomplete: "off" });
+    // Named so autofill and password managers leave it alone (a filled trap
+    // silently drops a real handoff). It's still sent to the server as `website`.
+    const trap = h("input", {
+      name: "ca_hp_field",
+      type: "text",
+      tabindex: -1,
+      autocomplete: "off",
+      "data-1p-ignore": true,
+      "data-lpignore": "true",
+      "data-bwignore": true,
+      "data-form-type": "other",
+    });
 
     const suggested = this.conversation.suggestedPractitioner;
     const consent = h("input", { type: "checkbox", id: "ca-consent" });

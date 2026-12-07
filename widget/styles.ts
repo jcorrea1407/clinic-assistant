@@ -17,6 +17,24 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+/**
+ * The scrim behind the phone sheet, with literal values: browsers before the
+ * 2023 spec change (Safari up to 17.3) don't let ::backdrop inherit custom properties.
+ */
+export function backdropStyles(theme: WidgetConfig["theme"]): string {
+  return `
+dialog.sheet::backdrop {
+  background: ${rgba(theme.colours.ink, 0.4)};
+  opacity: 0;
+  transition: opacity 500ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+dialog.sheet.shown::backdrop { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet::backdrop { transition: opacity 200ms ease; }
+}
+`;
+}
+
 /** Theme values as custom properties on the host. Config validation keeps them to hex colours and plain font lists. */
 export function themeVariables(theme: WidgetConfig["theme"]): Record<string, string> {
   const c = theme.colours;
@@ -31,7 +49,6 @@ export function themeVariables(theme: WidgetConfig["theme"]): Record<string, str
     "--ca-hairline-on-field": rgba(c.onField, 0.25),
     "--ca-accent": c.accent,
     "--ca-on-accent": c.onAccent,
-    "--ca-scrim": rgba(c.ink, 0.4),
     "--ca-font-display": theme.fonts.display,
     "--ca-font-body": theme.fonts.body,
     "--ca-display-weight": String(theme.displayWeight),
@@ -149,13 +166,8 @@ dialog.sheet {
   transform: translateY(100%);
   transition: transform 500ms var(--ca-ease-drawer);
 }
-dialog.sheet::backdrop {
-  background: var(--ca-scrim);
-  opacity: 0;
-  transition: opacity 500ms var(--ca-ease-drawer);
-}
 dialog.sheet.shown { transform: translateY(0); }
-dialog.sheet.shown::backdrop { opacity: 1; }
+/* The scrim (::backdrop) is in backdropStyles(): before 2023 it didn't inherit custom properties. */
 
 /* Desktop: a 400 x 640 panel docked bottom-right, above the launcher. */
 dialog.panel {
@@ -175,7 +187,6 @@ dialog.panel.shown { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
   dialog.sheet, dialog.panel { transform: none; opacity: 0; transition: opacity 200ms ease; }
   dialog.sheet.shown, dialog.panel.shown { opacity: 1; }
-  dialog.sheet::backdrop { transition: opacity 200ms ease; }
   .launcher { transition: opacity 200ms ease; }
   .launcher:active { transform: none; }
 }

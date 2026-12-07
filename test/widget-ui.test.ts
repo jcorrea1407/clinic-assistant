@@ -143,6 +143,63 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps focus on the footer link when a reply finishes", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [] },
+        { type: "text", text: "We're open 7 to 8." },
+        { type: "done", ended: false },
+      ]),
+    );
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Hours?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    const link = $<HTMLButtonElement>(".links .link");
+    link.focus();
+    await vi.waitFor(() => expect($("[role=status]").textContent).toBe("We're open 7 to 8."));
+    expect(root.activeElement).toBe(link);
+    expect(link.isConnected).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("brings the visitor back from the handoff form when a red flag arrives", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await gate;
+        for (const e of [
+          { type: "tier", tier: "red-flag", practitioners: [] },
+          { type: "text", text: "It may need urgent care. Call 911." },
+          { type: "done", ended: true },
+        ]) controller.enqueue(encoder.encode(`data: ${JSON.stringify(e)}
+
+`));
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(body));
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Chest pain";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await settle();
+    $<HTMLButtonElement>(".links .link").click();
+    expect($("#ca-title").textContent).toBe("Ask the front desk");
+    finish();
+    await vi.waitFor(() => expect(root.querySelector(".red-flag")).not.toBeNull());
+    expect($("#ca-title").textContent).toBe("Ask Upland");
+    vi.restoreAllMocks();
+  });
+
+  it("names the honeypot so autofill leaves it alone", () => {
+    widget.open();
+    $<HTMLButtonElement>(".links .link").click();
+    const trap = $<HTMLInputElement>("input[tabindex='-1']");
+    expect(trap.name).not.toMatch(/website|url|homepage/i);
+    expect(trap.hasAttribute("data-1p-ignore")).toBe(true);
+  });
+
   it("keeps Send disabled on the handoff form until consent is ticked", () => {
     widget.open();
     $<HTMLButtonElement>(".links .link").click();

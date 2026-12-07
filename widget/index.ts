@@ -49,8 +49,15 @@ function boot(script: HTMLScriptElement): void {
 
   const onClick = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0 || !(event.target instanceof Element)) return;
+    // Ctrl/Cmd/Shift/Alt-click keeps the browser's meaning (a new tab, a download).
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const trigger = event.target.closest("[data-assistant-open]");
     if (!trigger) return;
+    // Before the widget is ready, a trigger that goes somewhere real is left to
+    // do that, so a slow or failed load never swallows the click. Only "#" links
+    // (and non-links) wait for the widget.
+    const href = trigger.getAttribute("href");
+    if (!widget && href && !href.startsWith("#")) return;
     event.preventDefault();
     const options = { prefill: trigger.getAttribute("data-assistant-prefill") ?? undefined, opener: trigger };
     if (widget) widget.open(options);
