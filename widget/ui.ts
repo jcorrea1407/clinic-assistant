@@ -321,18 +321,28 @@ export class AssistantWidget {
       this.frame = 0;
       const vv = window.visualViewport;
       if (!vv || !this.dialog.open) return;
-      const layoutHeight = document.documentElement.clientHeight;
+      // The layout viewport's height. scrollingElement, because a page without
+      // a doctype reports its whole content height on documentElement.
+      const layoutHeight = (document.scrollingElement ?? document.documentElement).clientHeight;
+      // Zoomed, the keyboard rect's units weren't measured on a phone: hand
+      // the keyboard back to the page's setting, so (unless the page overlays
+      // it itself) the visual viewport shrinks for it again, as without the API.
+      const zoomed = Math.abs(vv.scale - 1) > 0.01;
+      if (this.keys && this.hostOverlays !== undefined) {
+        const overlay = zoomed ? this.hostOverlays : true;
+        if (this.keys.overlaysContent !== overlay) this.keys.overlaysContent = overlay;
+      }
       let bottom = vv.offsetTop + vv.height;
-      // An overlaid keyboard leaves the visual viewport at full height: its top
-      // edge is the bottom instead. Only a docked keyboard, whose bottom is the
-      // page's (as measured in Brave and Edge); a floating one keeps the visual
-      // viewport. The rect is assumed to be window-relative, so it's offset and
-      // scaled like the sheet. That's unconfirmed when zoomed, so there the
-      // visible bottom still caps it.
-      const keys = this.keys?.boundingRect;
-      if (keys && keys.height > 0 && keys.top > 0 && keys.bottom >= layoutHeight - 1) {
+      // An overlaid keyboard leaves the visual viewport at full height, so its
+      // top edge is the bottom instead, docked or floating: a floating one
+      // shortens the sheet rather than covering the message box. The rect is
+      // assumed window-relative, so it's offset and scaled like the sheet; if
+      // the page overlays the keyboard itself while zoomed, the visible bottom
+      // caps it too.
+      const keys = this.keys?.overlaysContent ? this.keys.boundingRect : undefined;
+      if (keys && keys.height > 0 && keys.top > 0) {
         const top = Math.min(vv.offsetTop + keys.top / vv.scale, layoutHeight);
-        bottom = vv.scale === 1 ? top : Math.min(bottom, top);
+        bottom = zoomed ? Math.min(bottom, top) : top;
       }
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
       this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);

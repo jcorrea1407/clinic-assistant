@@ -163,10 +163,10 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
     expect(dialog.classList.contains("covered")).toBe(false);
   });
 
-  it("keeps the visual viewport for a floating keyboard, which doesn't reach the bottom", () => {
+  it("ends the sheet above a floating keyboard too, rather than letting it cover the message box", () => {
     keys.show(300, 220);
     nextFrame();
-    expect(placement()).toEqual({ top: "0px", height: "780px" });
+    expect(placement()).toEqual({ top: "0px", height: "300px" });
   });
 
   it("never places the sheet's bottom below the layout viewport", () => {
@@ -176,21 +176,41 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
     expect(placement()).toEqual({ top: "0px", height: "780px" });
   });
 
-  it("converts the keyboard's top when zoomed, capped by the visible bottom", () => {
+  it("hands the keyboard back to the visual viewport while zoomed", () => {
+    keys.show(500, 280);
+    // Zoomed 2x and panned down 300px; the visual viewport shrinks for the keyboard again.
+    vv.set({ height: 200, offsetTop: 300, scale: 2 });
+    nextFrame();
+    expect(keys.overlaysContent).toBe(false);
+    expect(placement()).toEqual({ top: "300px", height: "200px" });
+    // Back to 1x: overlaid again, on the keyboard's top.
+    vv.set({ height: 780, offsetTop: 0, scale: 1 });
+    nextFrame();
+    expect(keys.overlaysContent).toBe(true);
+    expect(placement()).toEqual({ top: "0px", height: "500px" });
+  });
+
+  it("converts the keyboard's top when the page overlays it itself while zoomed, capped by the visible bottom", () => {
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    keys.overlaysContent = true;
+    widget.open();
     // Zoomed 2x and panned down 300px: the window shows layout 300 to 690.
     vv.set({ height: 390, offsetTop: 300, scale: 2 });
     keys.show(500, 280);
     nextFrame();
+    expect(keys.overlaysContent).toBe(true);
     expect(placement()).toEqual({ top: "300px", height: "250px" });
     vv.set({ height: 200 });
     nextFrame();
     expect(placement()).toEqual({ top: "300px", height: "200px" });
-    // A keyboard rect at the very top is ignored rather than shrinking the sheet to nothing.
-    vv.set({ height: 390 });
+  });
+
+  it("ignores a keyboard rect at the very top rather than shrinking the sheet to nothing", () => {
     keys.boundingRect = new DOMRect(0, 0, 390, 780);
     keys.dispatchEvent(new Event("geometrychange"));
     nextFrame();
-    expect(placement()).toEqual({ top: "300px", height: "390px" });
+    expect(placement()).toEqual({ top: "0px", height: "780px" });
   });
 
   it("gives the host page its own setting back on close", () => {
@@ -229,6 +249,10 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
 describe("without the VirtualKeyboard API (Safari, Firefox)", () => {
   it("keeps the visual-viewport placement", () => {
     expect((navigator as { virtualKeyboard?: unknown }).virtualKeyboard).toBeUndefined();
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    widget.open();
+    nextFrame();
     vv.set({ height: 450 });
     nextFrame();
     expect(placement()).toEqual({ top: "0px", height: "450px" });
