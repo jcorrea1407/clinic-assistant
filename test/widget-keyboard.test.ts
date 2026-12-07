@@ -169,13 +169,7 @@ describe("with the VirtualKeyboard API (Chromium)", () => {
     expect(placement()).toEqual({ top: "0px", height: "300px" });
   });
 
-  it("lets a floating keyboard high on the screen float over the header rather than squash the sheet", () => {
-    keys.show(40, 220);
-    nextFrame();
-    expect(placement()).toEqual({ top: "0px", height: "780px" });
-  });
-
-  it("always uses a docked keyboard, even one that leaves little room (landscape)", () => {
+  it("uses the keyboard's top even when it leaves little room (landscape)", () => {
     keys.show(120, 660);
     nextFrame();
     expect(placement()).toEqual({ top: "0px", height: "120px" });

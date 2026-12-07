@@ -25,9 +25,6 @@ interface VirtualKeyboard extends EventTarget {
 const virtualKeyboard = (): VirtualKeyboard | undefined =>
   (navigator as Navigator & { virtualKeyboard?: VirtualKeyboard }).virtualKeyboard;
 
-/** A floating keyboard that would leave less of the sheet than this floats over it instead. */
-const MIN_SHEET_ABOVE_FLOATING_KEYBOARD = 200;
-
 const isZoomed = (vv: VisualViewport): boolean => Math.abs(vv.scale - 1) > 0.01;
 
 /**
@@ -35,7 +32,7 @@ const isZoomed = (vv: VisualViewport): boolean => Math.abs(vv.scale - 1) > 0.01;
  * content height on documentElement, and the viewport's on body instead.
  */
 const layoutViewportHeight = (): number =>
-  (document.compatMode === "BackCompat" ? document.body : document.documentElement).clientHeight;
+  ((document.compatMode === "BackCompat" && document.body) || document.documentElement).clientHeight;
 
 export class AssistantWidget {
   private readonly conversation = new Conversation();
@@ -341,19 +338,15 @@ export class AssistantWidget {
       const layoutHeight = layoutViewportHeight();
       let bottom = vv.offsetTop + vv.height;
       // An overlaid keyboard leaves the visual viewport at full height, so its
-      // top edge is the bottom instead. Always for a docked keyboard, whose
-      // bottom is the page's (as measured in Brave and Edge). A floating one
-      // only if it leaves room for the sheet: higher up, it floats over the
-      // header, and the message box stays visible. The rect is assumed
-      // window-relative, so it's offset and scaled like the sheet; if the page
-      // overlays the keyboard itself while zoomed, the visible bottom caps it.
+      // top edge is the bottom instead, docked or floating: the message box is
+      // never covered (a floating keyboard dragged high gives a short sheet).
+      // The rect is assumed window-relative, so it's offset and scaled like the
+      // sheet; if the page overlays the keyboard itself while zoomed, the
+      // visible bottom caps it.
       const keys = this.keys?.overlaysContent ? this.keys.boundingRect : undefined;
       if (keys && keys.height > 0 && keys.top > 0) {
         const top = Math.min(vv.offsetTop + keys.top / vv.scale, layoutHeight);
-        const docked = keys.bottom >= layoutHeight - 1;
-        if (docked || top - vv.offsetTop >= MIN_SHEET_ABOVE_FLOATING_KEYBOARD) {
-          bottom = zoomed ? Math.min(bottom, top) : top;
-        }
+        bottom = zoomed ? Math.min(bottom, top) : top;
       }
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
       this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);
