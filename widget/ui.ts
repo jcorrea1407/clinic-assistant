@@ -295,7 +295,8 @@ export class AssistantWidget {
    * Phones put the on-screen keyboard over the page without resizing it, which
    * would cover the message box. So while the sheet is open, its vertical
    * placement comes from the visible area (the visual viewport) alone: the
-   * bottom edge sits on the visible bottom, and the CSS (dialog.sheet.fitted)
+   * bottom edge sits on the visible bottom (or, in the ?ca-vk trial below, on
+   * the keyboard's top edge), and the CSS (dialog.sheet.fitted)
    * keeps the design's height cap, min(720px, 85dvh), within what's visible.
    * Width stays 100%: following a zoomed view sideways would shrink the
    * sheet's layout to a sliver.
@@ -329,11 +330,14 @@ export class AssistantWidget {
       let bottom = vv.offsetTop + vv.height;
       // With the keyboard overlaid, its top edge is the bottom, in place of the
       // visual viewport's: Brave's ends short of the keyboard, which is the gap.
-      // Assumed to be reported against the window, which shows the visual
-      // viewport, so it's offset and scaled into layout coordinates like the
-      // sheet. The ?ca-debug readout checks that on a zoomed phone.
+      // Never below the layout viewport. Zoomed, the rect's coordinates are
+      // unconfirmed (assumed window-relative, so offset and scaled like the
+      // sheet), so the visible bottom still caps it until ?ca-debug checks it.
       const keys = this.hostOverlays === undefined ? undefined : this.keys?.boundingRect;
-      if (keys && keys.height > 0 && keys.top > 0) bottom = vv.offsetTop + keys.top / vv.scale;
+      if (keys && keys.height > 0 && keys.top > 0) {
+        const top = Math.min(vv.offsetTop + keys.top / vv.scale, document.documentElement.clientHeight);
+        bottom = vv.scale === 1 ? top : Math.min(bottom, top);
+      }
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
       this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);
       this.dialog.classList.add("fitted");
@@ -343,6 +347,10 @@ export class AssistantWidget {
       this.dialog.classList.toggle("covered", bottom < layoutHeight - 1);
       if (this.debug) this.debug.textContent = this.readout(vv, bottom);
     });
+  };
+
+  private readonly onSlid = (event: TransitionEvent) => {
+    if (event.target === this.dialog) this.onViewport();
   };
 
   private readout(vv: VisualViewport, bottom: number): string {
@@ -363,8 +371,9 @@ export class AssistantWidget {
     const vv = window.visualViewport;
     if (!vv) return;
     if (on) {
-      // Kept, so teardown removes the listener from the object it was added to.
-      this.keys ??= virtualKeyboard();
+      // Only for the trial flags. Kept, so teardown removes the listener from
+      // the object it was added to.
+      if (flag("ca-vk") || flag("ca-debug")) this.keys ??= virtualKeyboard();
       if (this.keys && flag("ca-vk") && this.hostOverlays === undefined) {
         this.hostOverlays = this.keys.overlaysContent;
         this.keys.overlaysContent = true;
@@ -374,7 +383,7 @@ export class AssistantWidget {
         this.debug = h("pre", { class: "debug", "aria-hidden": "true" });
         this.dialog.append(this.debug);
         // Measure the sheet again once it has slid into place.
-        this.dialog.addEventListener("transitionend", this.onViewport);
+        this.dialog.addEventListener("transitionend", this.onSlid);
       }
       vv.addEventListener("resize", this.onViewport);
       vv.addEventListener("scroll", this.onViewport);
@@ -390,7 +399,7 @@ export class AssistantWidget {
       }
       this.keys = undefined;
       this.hostOverlays = undefined;
-      this.dialog.removeEventListener("transitionend", this.onViewport);
+      this.dialog.removeEventListener("transitionend", this.onSlid);
       this.debug?.remove();
       this.debug = undefined;
       if (this.frame) cancelAnimationFrame(this.frame);

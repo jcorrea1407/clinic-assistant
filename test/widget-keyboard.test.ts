@@ -173,6 +173,21 @@ describe("the keyboard trial flags (?ca-vk, ?ca-debug)", () => {
     expect(dialog.classList.contains("covered")).toBe(false);
   });
 
+  it("with ?ca-vk, never place the sheet's bottom below the layout viewport", () => {
+    reopen("https://site.test/?ca-vk");
+    keys.show(900, 280);
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "780px" });
+  });
+
+  it("without a flag, don't listen to the keyboard at all", () => {
+    reopen("https://site.test/");
+    const listening = vi.spyOn(window, "requestAnimationFrame");
+    keys.show(500, 280);
+    expect(listening).not.toHaveBeenCalled();
+    listening.mockRestore();
+  });
+
   it("with ?ca-vk, give the host page its own setting back on close", () => {
     keys.overlaysContent = true;
     reopen("https://site.test/?ca-vk");
@@ -198,6 +213,11 @@ describe("the keyboard trial flags (?ca-vk, ?ca-debug)", () => {
     keys.show(500, 280);
     nextFrame();
     expect(placement()).toEqual({ top: "300px", height: "250px" });
+    // Zoomed, the visible bottom still caps an unconfirmed keyboard rect.
+    vv.set({ height: 200 });
+    nextFrame();
+    expect(placement()).toEqual({ top: "300px", height: "200px" });
+    vv.set({ height: 390 });
     // A keyboard rect at the very top is ignored rather than shrinking the sheet to nothing.
     keys.show(0, 280);
     nextFrame();
