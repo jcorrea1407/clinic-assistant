@@ -16,6 +16,9 @@ type View = "chat" | "handoff" | "sent";
 /** Longer than the longest transition, in case `transitionend` never fires (a hidden tab, reduced motion). */
 const CLOSE_FALLBACK_MS = 600;
 
+/** The visible area has to shrink by more than this to count as a keyboard, not just the address bar. */
+const KEYBOARD_MIN_PX = 120;
+
 export class AssistantWidget {
   private readonly conversation = new Conversation();
   private readonly desktop = window.matchMedia(DESKTOP_QUERY);
@@ -275,15 +278,23 @@ export class AssistantWidget {
 
   /**
    * Phones put the on-screen keyboard over the page without resizing it, which
-   * would cover the message box. Lift the sheet above the keyboard and fit it
-   * into what's still visible.
+   * would cover the message box. While the keyboard is up, the sheet fills
+   * exactly the part of the screen that's still visible (the visual viewport),
+   * pinned by its top edge.
+   *
+   * Pinning the top, not the bottom, matters: Android Chrome's innerHeight and
+   * the box fixed elements are placed in can differ by the address bar, so a
+   * bottom offset worked out from innerHeight left a gap above the keyboard
+   * (seen on a Galaxy S25, 2026-12-07).
    */
   private readonly onViewport = () => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const keyboard = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-    this.dialog.style.setProperty("--ca-keyboard", `${Math.round(keyboard)}px`);
-    this.dialog.style.setProperty("--ca-visible", `${Math.round(vv.height)}px`);
+    // Pinch-zoom also shrinks the visual viewport; only a keyboard does it at scale 1.
+    const keyboard = vv.scale < 1.05 && window.innerHeight - vv.height > KEYBOARD_MIN_PX;
+    this.dialog.classList.toggle("keyboard", keyboard);
+    this.dialog.style.setProperty("--ca-vv-top", `${Math.round(vv.offsetTop)}px`);
+    this.dialog.style.setProperty("--ca-vv-height", `${Math.round(vv.height)}px`);
   };
 
   private trackKeyboard(on: boolean): void {
@@ -296,8 +307,9 @@ export class AssistantWidget {
     } else {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
-      this.dialog.style.removeProperty("--ca-keyboard");
-      this.dialog.style.removeProperty("--ca-visible");
+      this.dialog.classList.remove("keyboard");
+      this.dialog.style.removeProperty("--ca-vv-top");
+      this.dialog.style.removeProperty("--ca-vv-height");
     }
   }
 
