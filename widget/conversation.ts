@@ -108,6 +108,20 @@ export class Conversation {
     reply.practitioners = [];
   }
 
+  /**
+   * The stream stopped before `done`. A red flag still ends the conversation:
+   * its fixed text stays if it arrived, and the box locks either way.
+   */
+  endIncomplete(reply: AssistantItem, errorText: string): void {
+    if (reply.tier === "red-flag") {
+      if (!reply.text) reply.text = errorText;
+      reply.pending = false;
+      this.ended = true;
+      return;
+    }
+    this.fail(reply, errorText);
+  }
+
   /** "Start a new chat". */
   clear(): void {
     this.items = [];
@@ -130,10 +144,10 @@ export class Conversation {
           continue;
         }
         messages.push({ role: "user", content: item.text });
-      } else if (!item.pending && !item.failed && item.text) {
-        // The API takes up to 2,000 characters per message, and a reply can be
-        // longer (a full price list). The start is enough context.
-        messages.push({ role: "assistant", content: item.text.slice(0, MAX_LENGTH) });
+      } else if (!item.pending && !item.failed && item.text.trim()) {
+        // The API takes up to 2,000 characters per message (after trimming), and
+        // a reply can be longer (a full price list). The start is enough context.
+        messages.push({ role: "assistant", content: item.text.trim().slice(0, MAX_LENGTH) });
       }
     }
     let trimmed = messages.slice(-MAX_MESSAGES);

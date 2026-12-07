@@ -99,7 +99,8 @@ export class AssistantWidget {
       // Enter sends; Shift+Enter is a new line. Not while an input method is composing.
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        this.composer.requestSubmit();
+        // Not requestSubmit(): Safari only has it from 16.
+        void this.ask(this.input.value);
       }
     });
 
@@ -302,10 +303,11 @@ export class AssistantWidget {
 
   // ---------- Chat ----------
 
-  private async ask(text: string): Promise<void> {
+  /** `fromComposer`: the text came from the message box, so empty it. A suggestion leaves a draft alone. */
+  private async ask(text: string, fromComposer = true): Promise<void> {
     if (!text.trim() || this.conversation.busy || this.conversation.ended) return;
     const { reply, messages } = this.conversation.ask(text);
-    this.input.value = "";
+    if (fromComposer) this.input.value = "";
     this.render();
     this.scrollToEnd(true);
 
@@ -324,7 +326,7 @@ export class AssistantWidget {
         this.update(reply);
       }
       // The stream ended without `done`: the connection dropped mid-reply.
-      if (reply.pending) this.conversation.fail(reply, this.config.errorText);
+      if (reply.pending) this.conversation.endIncomplete(reply, this.config.errorText);
     } catch (error) {
       if (request.signal.aborted) return;
       console.error("[clinic-assistant]", error);
@@ -430,7 +432,7 @@ export class AssistantWidget {
         h("span", { class: "text" }, question),
         h("span", { class: "arrow", "aria-hidden": "true" }, "→"),
       );
-      row.addEventListener("click", () => void this.ask(question));
+      row.addEventListener("click", () => void this.ask(question, false));
       list.append(row);
     }
     return list;
@@ -649,6 +651,9 @@ export class AssistantWidget {
 
     f.submit.dataset.sending = "1";
     f.submit.textContent = "Sending…";
+    // Stay on the form until the answer is in, so it can't land on another view.
+    const back = f.form.querySelector<HTMLButtonElement>("button.link");
+    if (back) back.disabled = true;
     f.failure.hidden = true;
     try {
       const response = await fetch(`${this.api}/api/handoff`, {
@@ -667,8 +672,11 @@ export class AssistantWidget {
         }),
       });
       if (response.ok) {
-        this.goTo("sent");
-        this.title.focus();
+        // Closed and reopened meanwhile: the form is still the view, so show Sent.
+        if (this.body.contains(f.form)) {
+          this.goTo("sent");
+          this.title.focus();
+        }
         return;
       }
       // A 400 means the server didn't accept something the visitor typed: say
@@ -681,6 +689,7 @@ export class AssistantWidget {
     f.failure.hidden = false;
     f.submit.textContent = "Send to the front desk";
     delete f.submit.dataset.sending;
+    if (back) back.disabled = false;
   }
 
   private renderSent(): void {

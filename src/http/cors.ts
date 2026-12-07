@@ -65,7 +65,8 @@ export function withCors(
         return new Response(null, { status: 204, headers: corsHeaders(origin, options.methods) });
       }
 
-      if (origin === null || !crossOrigin) return handler.fetch(request);
+      // Every answer varies by Origin, so a cache never hands a site a copy without its CORS header.
+      if (origin === null || !crossOrigin) return withHeaders(await handler.fetch(request), { vary: "Origin" });
 
       let allowed = false;
       try {
@@ -74,14 +75,17 @@ export function withCors(
       } catch (error) {
         console.error(error);
       }
-      if (!allowed) return Response.json({ error: "Origin not allowed" }, { status: 403 });
+      if (!allowed) return Response.json({ error: "Origin not allowed" }, { status: 403, headers: { vary: "Origin" } });
 
-      const response = await handler.fetch(request);
-      const headers = new Headers(response.headers);
-      for (const [key, value] of Object.entries(corsHeaders(origin, options.methods))) headers.set(key, value);
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+      return withHeaders(await handler.fetch(request), corsHeaders(origin, options.methods));
     },
   };
+}
+
+function withHeaders(response: Response, extra: Record<string, string>): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(extra)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 /** Reads `client` from a JSON body. Undefined if the body isn't JSON or has no client. */

@@ -9,6 +9,7 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
   try {
     while (true) {
       const { value, done } = await reader.read();
@@ -23,12 +24,16 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
         if (event) yield event;
       }
       if (done) {
+        finished = true;
         const event = parse(buffer);
         if (event) yield event;
         return;
       }
     }
   } finally {
+    // Stopped early (the caller threw or broke out): close the response, so
+    // the server stops streaming the model's reply to nobody.
+    if (!finished) await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }

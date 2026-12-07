@@ -45,6 +45,20 @@ describe("readEvents", () => {
     ]);
   });
 
+  it("cancels the response when the reader stops early", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"type":"text","text":"a"}\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    for await (const _event of readEvents(body)) break;
+    expect(cancelled).toBe(true);
+  });
+
   it("skips anything that isn't a known event", async () => {
     const body = stream([": comment\n\n", "data: not json\n\n", 'data: {"type":"other"}\n\n', 'data: {"type":"text"}\n\n']);
     expect(await all(body)).toEqual([]);

@@ -192,6 +192,29 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("sends on Enter without requestSubmit (Safari 15)", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(sse([{ type: "done", ended: false }]));
+    const form = $<HTMLFormElement>("form.composer");
+    Object.defineProperty(form, "requestSubmit", { value: undefined });
+    widget.open();
+    const input = $<HTMLTextAreaElement>("textarea");
+    input.value = "Hours?";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    expect(fetch).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the visitor's draft when they tap a suggestion", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(sse([{ type: "done", ended: false }]));
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Do you take Blue Cross for massage";
+    root.querySelector<HTMLButtonElement>(".suggestion")!.click();
+    await settle();
+    expect($<HTMLTextAreaElement>("textarea").value).toBe("Do you take Blue Cross for massage");
+    vi.restoreAllMocks();
+  });
+
   it("names the honeypot so autofill leaves it alone", () => {
     widget.open();
     $<HTMLButtonElement>(".links .link").click();

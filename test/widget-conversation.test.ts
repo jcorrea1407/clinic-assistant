@@ -106,6 +106,34 @@ describe("Conversation", () => {
     expect(reply).toMatchObject({ failed: true, practitioners: [], text: "Sorry, something went wrong." });
   });
 
+  it("leaves a whitespace-only reply out of the history", () => {
+    const c = new Conversation();
+    answer(c, "Hours?", "\n\n");
+    expect(c.ask("Hello?").messages).toEqual([
+      { role: "user", content: "Hours?" },
+      { role: "user", content: "Hello?" },
+    ]);
+  });
+
+  it("keeps a red flag's lock when its stream stops before done", () => {
+    const c = new Conversation();
+    const { reply } = c.ask("Chest pain");
+    c.apply(reply, { type: "tier", tier: "red-flag", practitioners: [] });
+    c.apply(reply, { type: "text", text: "Call 911." });
+    c.endIncomplete(reply, "Sorry, something went wrong.");
+    expect(reply).toMatchObject({ text: "Call 911.", pending: false, failed: false });
+    expect(c.ended).toBe(true);
+  });
+
+  it("fails any other turn whose stream stops before done", () => {
+    const c = new Conversation();
+    const { reply } = c.ask("Hours?");
+    c.apply(reply, { type: "text", text: "We're op" });
+    c.endIncomplete(reply, "Sorry, something went wrong.");
+    expect(reply).toMatchObject({ text: "Sorry, something went wrong.", failed: true });
+    expect(c.ended).toBe(false);
+  });
+
   it("trims a question to the API's length limit", () => {
     const c = new Conversation();
     expect(c.ask("x".repeat(2_500)).messages[0]!.content).toHaveLength(2_000);

@@ -81,7 +81,8 @@ function boot(script: HTMLScriptElement): void {
       console.error("[clinic-assistant] The assistant couldn't load.", error);
       // Give the page its links back: a trigger then does whatever its href does.
       document.removeEventListener("click", onClick);
-      delete window.ClinicAssistant;
+      // Keep the API, as no-ops, so a site script calling it doesn't throw.
+      window.ClinicAssistant = { open() {}, close() {} };
       queued = undefined;
     }
   })();

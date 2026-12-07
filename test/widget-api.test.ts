@@ -72,6 +72,7 @@ describe("CORS", () => {
     const same = await post.fetch(postFrom(api));
     expect(same.status).toBe(200);
     expect(same.headers.get("access-control-allow-origin")).toBeNull();
+    expect(same.headers.get("vary")).toBe("Origin");
     expect((await post.fetch(postFrom(null))).status).toBe(200);
   });
 
