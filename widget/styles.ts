@@ -71,6 +71,9 @@ button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; te
 p, ul, h2 { margin: 0; }
 [hidden] { display: none !important; }
 
+/* Measures the box fixed elements are placed in. */
+.probe { position: fixed; top: 0; bottom: 0; left: 0; width: 0; visibility: hidden; pointer-events: none; }
+
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -167,7 +170,7 @@ dialog.sheet {
   transition: transform 500ms var(--ca-ease-drawer);
 }
 dialog.sheet.shown { transform: translateY(0); }
-/* Keyboard up: fill exactly the visible area, pinned by the top (see onViewport in ui.ts). */
+/* The visible area ends early (keyboard, shortcut bar, zoom): fill exactly it, pinned by the top (onViewport in ui.ts). */
 dialog.sheet.keyboard { inset: var(--ca-vv-top, 0px) 0 auto 0; height: var(--ca-vv-height, 100dvh); }
 /* The scrim (::backdrop) is in backdropStyles(): before 2023 it didn't inherit custom properties. */
 
