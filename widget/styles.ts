@@ -171,7 +171,8 @@ dialog.sheet.shown { transform: translateY(0); }
 /*
  * Placed from the visible area (onViewport in ui.ts): the bottom edge on the
  * visible bottom (in the ?ca-vk trial, on the keyboard's top edge), so a
- * keyboard never covers it, and the height capped by what's visible. Without visualViewport the plain rule above applies.
+ * keyboard never covers it, and the height capped by what's visible. Without
+ * visualViewport the plain rule above applies.
  */
 dialog.sheet.fitted {
   --ca-sheet-height: min(720px, 85dvh, var(--ca-vv-height));
