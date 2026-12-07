@@ -14,7 +14,7 @@ export interface OpenOptions {
 type View = "chat" | "handoff" | "sent";
 
 /** Longer than the longest transition, in case `transitionend` never fires (a hidden tab, reduced motion). */
-const CLOSE_FALLBACK_MS = 600;
+export const CLOSE_FALLBACK_MS = 600;
 
 export class AssistantWidget {
   private readonly conversation = new Conversation();
@@ -46,8 +46,6 @@ export class AssistantWidget {
   private readonly askLink: HTMLButtonElement;
   private readonly newChatLink: HTMLButtonElement;
   private readonly status: HTMLDivElement;
-  /** An invisible fixed element filling the box fixed elements are placed in, for measuring it. */
-  private readonly probe: HTMLDivElement;
   private readonly alert: HTMLDivElement;
 
   constructor(
@@ -156,10 +154,8 @@ export class AssistantWidget {
       if (!inside) this.close();
     });
 
-    this.probe = h("div", { class: "probe", "aria-hidden": "true" });
     root.append(
       h("style", {}, styles + backdropStyles(config.theme)),
-      this.probe,
       this.config.launcher ? this.launcher : "",
       this.dialog,
     );
@@ -279,25 +275,28 @@ export class AssistantWidget {
 
   /**
    * Phones put the on-screen keyboard over the page without resizing it, which
-   * would cover the message box. Whenever the visible area (the visual
-   * viewport) ends above the bottom of the box fixed elements are placed in,
-   * the sheet fills exactly the visible area, pinned by its top edge. That
-   * covers a keyboard of any size, a shortcut bar, and pinch-zoom.
+   * would cover the message box. So while the sheet is open, it's placed from
+   * the visible area (the visual viewport) alone: its bottom edge sits on the
+   * visible bottom, and its left and width follow the visible area, so it
+   * also fits a zoomed page. The CSS (dialog.sheet.fitted) keeps the design's
+   * height cap, min(720px, 85dvh), within what's visible.
    *
-   * The box is measured with a fixed probe, not window.innerHeight: on Android
-   * Chrome the two can differ by the address bar, and a bottom offset worked
-   * out from innerHeight left a gap above the keyboard (Galaxy S25, 2026-12-07).
-   * Values stay unrounded, so top + height meets the keyboard exactly.
+   * Everything is measured from the top: the modal sheet is in the top layer,
+   * whose origin is the visual viewport's origin, so nothing depends on
+   * window.innerHeight or a page box. A bottom offset worked out from
+   * innerHeight left a gap above the keyboard on Android Chrome, where the
+   * address bar makes innerHeight differ (Galaxy S25, 2026-12-07). Values stay
+   * unrounded, so the sheet meets the keyboard exactly.
    */
   private readonly onViewport = () => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const box = this.probe.getBoundingClientRect();
-    const visibleBottom = vv.offsetTop + vv.height;
-    const covered = box.bottom - visibleBottom > 0.5;
-    this.dialog.classList.toggle("keyboard", covered);
-    this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop - box.top}px`);
-    this.dialog.style.setProperty("--ca-vv-height", `${vv.height}px`);
+    const style = this.dialog.style;
+    style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
+    style.setProperty("--ca-vv-left", `${vv.offsetLeft}px`);
+    style.setProperty("--ca-vv-width", `${vv.width}px`);
+    style.setProperty("--ca-vv-height", `${vv.height}px`);
+    this.dialog.classList.add("fitted");
   };
 
   private trackKeyboard(on: boolean): void {
@@ -310,9 +309,10 @@ export class AssistantWidget {
     } else {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
-      this.dialog.classList.remove("keyboard");
-      this.dialog.style.removeProperty("--ca-vv-top");
-      this.dialog.style.removeProperty("--ca-vv-height");
+      this.dialog.classList.remove("fitted");
+      for (const name of ["--ca-vv-top", "--ca-vv-left", "--ca-vv-width", "--ca-vv-height"]) {
+        this.dialog.style.removeProperty(name);
+      }
     }
   }
 
