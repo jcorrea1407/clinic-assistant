@@ -314,7 +314,9 @@ export class AssistantWidget {
    * sheet. With overlaysContent the keyboard covers the page instead, and the
    * API says where its top edge is. The host page's own setting comes back on close.
    */
-  private keyboard: { api: VirtualKeyboard; overlaysContent: boolean } | undefined;
+  private keys: VirtualKeyboard | undefined;
+  /** The host page's overlaysContent, saved while the trial has it on. */
+  private hostOverlays: boolean | undefined;
   /** Trial (`?ca-debug`): the placement numbers, shown in the sheet. */
   private debug: HTMLPreElement | undefined;
   private readonly onViewport = () => {
@@ -325,9 +327,11 @@ export class AssistantWidget {
       const vv = window.visualViewport;
       if (!vv || !this.dialog.open) return;
       let bottom = vv.offsetTop + vv.height;
-      // An overlaid keyboard leaves the visual viewport at full height: stop at its top.
-      const keys = this.keyboard?.api.boundingRect;
-      if (keys && keys.height > 0) bottom = Math.min(bottom, keys.top);
+      // An overlaid keyboard leaves the visual viewport at full height: stop at
+      // its top. It's reported against the window, which shows the visual
+      // viewport: offset and scale it into layout coordinates, like the sheet.
+      const keys = this.hostOverlays === undefined ? undefined : this.keys?.boundingRect;
+      if (keys && keys.height > 0 && keys.top > 0) bottom = Math.min(bottom, vv.offsetTop + keys.top / vv.scale);
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
       this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);
       this.dialog.classList.add("fitted");
@@ -341,14 +345,14 @@ export class AssistantWidget {
 
   private readout(vv: VisualViewport, bottom: number): string {
     const n = (value: number) => value.toFixed(1);
-    const api = virtualKeyboard();
+    const api = this.keys;
     const keys = api?.boundingRect;
     const sheet = this.dialog.getBoundingClientRect();
     return [
-      `vk api ${api ? "yes" : "no"} · trial ${this.keyboard ? "on" : "off"} · overlays ${api ? api.overlaysContent : "-"}`,
+      `vk api ${api ? "yes" : "no"} · trial ${this.hostOverlays === undefined ? "off" : "on"} · overlays ${api ? api.overlaysContent : "-"}`,
       `inner ${n(window.innerHeight)} · client ${n(document.documentElement.clientHeight)} · screen ${screen.height} · dpr ${n(devicePixelRatio)}`,
       `vv top ${n(vv.offsetTop)} · h ${n(vv.height)} · bottom ${n(vv.offsetTop + vv.height)} · pageTop ${n(vv.pageTop)}`,
-      `keys ${keys ? `top ${n(keys.top)} · h ${n(keys.height)}` : "-"}`,
+      `keys ${keys ? `top ${n(keys.top)} · bottom ${n(keys.bottom)} · h ${n(keys.height)}` : "-"} · scale ${n(vv.scale)}`,
       `placed bottom ${n(bottom)} · sheet ${n(sheet.top)}–${n(sheet.bottom)}`,
     ].join("\n");
   }
@@ -357,15 +361,18 @@ export class AssistantWidget {
     const vv = window.visualViewport;
     if (!vv) return;
     if (on) {
-      const api = virtualKeyboard();
-      if (api && flag("ca-vk") && !this.keyboard) {
-        this.keyboard = { api, overlaysContent: api.overlaysContent };
-        api.overlaysContent = true;
+      // Kept, so teardown removes the listener from the object it was added to.
+      this.keys ??= virtualKeyboard();
+      if (this.keys && flag("ca-vk") && this.hostOverlays === undefined) {
+        this.hostOverlays = this.keys.overlaysContent;
+        this.keys.overlaysContent = true;
       }
-      api?.addEventListener("geometrychange", this.onViewport);
+      this.keys?.addEventListener("geometrychange", this.onViewport);
       if (flag("ca-debug") && !this.debug) {
         this.debug = h("pre", { class: "debug", "aria-hidden": "true" });
         this.dialog.append(this.debug);
+        // Measure the sheet again once it has slid into place.
+        this.dialog.addEventListener("transitionend", this.onViewport);
       }
       vv.addEventListener("resize", this.onViewport);
       vv.addEventListener("scroll", this.onViewport);
@@ -373,9 +380,14 @@ export class AssistantWidget {
     } else {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
-      virtualKeyboard()?.removeEventListener("geometrychange", this.onViewport);
-      if (this.keyboard) this.keyboard.api.overlaysContent = this.keyboard.overlaysContent;
-      this.keyboard = undefined;
+      this.keys?.removeEventListener("geometrychange", this.onViewport);
+      // Unless the host page has changed it since: then its newer value stays.
+      if (this.keys && this.hostOverlays !== undefined && this.keys.overlaysContent) {
+        this.keys.overlaysContent = this.hostOverlays;
+      }
+      this.keys = undefined;
+      this.hostOverlays = undefined;
+      this.dialog.removeEventListener("transitionend", this.onViewport);
       this.debug?.remove();
       this.debug = undefined;
       if (this.frame) cancelAnimationFrame(this.frame);

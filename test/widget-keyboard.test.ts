@@ -190,6 +190,38 @@ describe("the keyboard trial flags (?ca-vk, ?ca-debug)", () => {
     expect(placement()).toEqual({ top: "", height: "" });
   });
 
+  it("with ?ca-vk on a zoomed view, convert the keyboard's top into the sheet's coordinates", () => {
+    reopen("https://site.test/?ca-vk");
+    // Zoomed 2x and panned down 300px: the window shows layout 300 to 690.
+    vv.set({ height: 390, offsetTop: 300, scale: 2 });
+    keys.show(500, 280);
+    nextFrame();
+    expect(placement()).toEqual({ top: "300px", height: "250px" });
+    // A keyboard rect at the very top is ignored rather than shrinking the sheet to nothing.
+    keys.show(0, 280);
+    nextFrame();
+    expect(placement()).toEqual({ top: "300px", height: "390px" });
+  });
+
+  it("with ?ca-vk, keep a value the host page set while the sheet was open", () => {
+    reopen("https://site.test/?ca-vk");
+    keys.overlaysContent = false; // The host page turned it off itself.
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    expect(keys.overlaysContent).toBe(false);
+  });
+
+  it("stop listening to the keyboard on close, even if the API object has gone", () => {
+    reopen("https://site.test/?ca-vk");
+    delete (navigator as { virtualKeyboard?: unknown }).virtualKeyboard;
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    const listening = vi.spyOn(window, "requestAnimationFrame");
+    keys.show(500, 280);
+    expect(listening).not.toHaveBeenCalled();
+    listening.mockRestore();
+  });
+
   it("with ?ca-vk and no API, keep the visual-viewport placement", () => {
     delete (navigator as { virtualKeyboard?: unknown }).virtualKeyboard;
     reopen("https://site.test/?ca-vk");
@@ -206,7 +238,7 @@ describe("the keyboard trial flags (?ca-vk, ?ca-debug)", () => {
     nextFrame();
     expect(readout()?.getAttribute("aria-hidden")).toBe("true");
     expect(readout()?.textContent).toContain("trial on · overlays true");
-    expect(readout()?.textContent).toContain("keys top 500.0 · h 280.0");
+    expect(readout()?.textContent).toContain("keys top 500.0 · bottom 780.0 · h 280.0 · scale 1.0");
     expect(readout()?.textContent).toContain("placed bottom 500.0");
     widget.close();
     vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
