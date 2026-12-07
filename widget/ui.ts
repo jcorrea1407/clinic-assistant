@@ -1,0 +1,663 @@
+import type { WidgetConfig } from "../src/widget/types.js";
+import { Conversation, MAX_LENGTH, toBlocks, type AssistantItem, type Item } from "./conversation.js";
+import { deepActiveElement, h } from "./dom.js";
+import { readEvents } from "./sse.js";
+import { DESKTOP_QUERY, styles, themeVariables } from "./styles.js";
+
+export interface OpenOptions {
+  /** Text to put in the message box. It isn't sent: the visitor reads it, edits it and presses send. */
+  prefill?: string;
+  /** Where focus goes back to on close. Defaults to whatever had focus when the widget opened. */
+  opener?: Element | null;
+}
+
+type View = "chat" | "handoff" | "sent";
+
+/** Longer than the longest transition, in case `transitionend` never fires (a hidden tab, reduced motion). */
+const CLOSE_FALLBACK_MS = 600;
+
+export class AssistantWidget {
+  private readonly conversation = new Conversation();
+  private readonly desktop = window.matchMedia(DESKTOP_QUERY);
+  private view: View = "chat";
+  private opener: Element | null = null;
+  private closing: { timer: number; onEnd: (event: TransitionEvent) => void } | undefined;
+  private request: AbortController | undefined;
+  private previousOverflow: string | null = null;
+  /** The node drawn for each conversation item, so streaming updates one node instead of redrawing the list. */
+  private readonly nodes = new Map<Item, HTMLElement>();
+
+  private readonly launcher: HTMLButtonElement;
+  private readonly dialog: HTMLDialogElement;
+  private readonly title: HTMLHeadingElement;
+  private readonly subtitle: HTMLParagraphElement;
+  private readonly body: HTMLDivElement;
+  /** The chat view's content. Kept between views, so messages aren't redrawn (or re-animated) on the way back. */
+  private readonly log: HTMLDivElement;
+  private readonly intro: HTMLElement;
+  private suggestionList: HTMLElement | undefined;
+  private readonly footer: HTMLElement;
+  private readonly composer: HTMLFormElement;
+  private readonly input: HTMLTextAreaElement;
+  private readonly send: HTMLButtonElement;
+  private readonly links: HTMLDivElement;
+  private readonly status: HTMLDivElement;
+  private readonly alert: HTMLDivElement;
+
+  constructor(
+    private readonly config: WidgetConfig,
+    private readonly api: string,
+    host: HTMLElement,
+  ) {
+    // The host sits in the site's DOM, so site rules like `* { letter-spacing }`
+    // reach it, and the shadow tree inherits from it. An inline !important reset
+    // outranks any site rule. Custom properties survive `all`, so the theme goes on after.
+    host.style.setProperty("all", "initial", "important");
+    for (const [name, value] of Object.entries(themeVariables(config.theme))) host.style.setProperty(name, value);
+    const root = host.attachShadow({ mode: "open" });
+
+    this.launcher = h(
+      "button",
+      { type: "button", class: "launcher", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-controls": "ca-dialog" },
+      h("span", { class: "underline" }, config.launcherLabel),
+    );
+    this.launcher.addEventListener("click", () => (this.isOpen ? this.close() : this.open({ opener: this.launcher })));
+
+    this.title = h("h2", { class: "title", id: "ca-title", tabindex: -1 });
+    this.subtitle = h("p", { class: "micro", id: "ca-subtitle" });
+    const close = h("button", { type: "button", class: "close" }, "Close ", h("span", { "aria-hidden": "true" }, "✕"));
+    close.addEventListener("click", () => this.close());
+
+    this.body = h("div", { class: "body" });
+    this.log = h("div", { class: "body-inner" });
+    this.intro = h("div", { class: "assistant" }, h("p", {}, config.intro));
+    // An entrance plays once. Without this, moving a node (or coming back from
+    // the handoff form) would play it again.
+    this.body.addEventListener("animationend", (event) => {
+      if (event.target instanceof Element) event.target.classList.remove("enter", "stagger");
+    });
+
+    this.input = h("textarea", {
+      class: "field",
+      rows: 1,
+      maxlength: MAX_LENGTH,
+      autocomplete: "off",
+      enterkeyhint: "send",
+      "aria-label": "Your question",
+    });
+    this.send = h("button", { type: "submit", class: "send", "aria-label": "Send" }, h("span", { "aria-hidden": "true" }, "→"));
+    this.composer = h("form", { class: "composer" }, this.input, this.send);
+    this.composer.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.ask(this.input.value);
+    });
+    this.input.addEventListener("keydown", (event) => {
+      // Enter sends; Shift+Enter is a new line. Not while an input method is composing.
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        this.composer.requestSubmit();
+      }
+    });
+
+    this.links = h("div", { class: "links" });
+    this.footer = h("footer", {}, this.composer, this.links);
+
+    this.status = h("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+    this.alert = h("div", { class: "sr-only", role: "alert" });
+
+    this.dialog = h(
+      "dialog",
+      { id: "ca-dialog", "aria-labelledby": "ca-title", "aria-describedby": "ca-subtitle" },
+      h("div", { class: "grabber", "aria-hidden": "true" }, h("span")),
+      h("header", {}, h("div", { class: "titles" }, this.title, this.subtitle), close),
+      this.body,
+      this.footer,
+      this.status,
+      this.alert,
+    );
+    // Esc: the modal sheet gets `cancel`; the non-modal panel only gets the key.
+    this.dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      this.close();
+    });
+    this.dialog.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !this.dialog.matches(":modal")) {
+        event.preventDefault();
+        this.close();
+      }
+    });
+    // A click on the scrim lands on the dialog itself, outside its box.
+    this.dialog.addEventListener("click", (event) => {
+      if (event.target !== this.dialog) return;
+      const r = this.dialog.getBoundingClientRect();
+      const inside = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+      if (!inside) this.close();
+    });
+
+    root.append(h("style", {}, styles), this.config.launcher ? this.launcher : "", this.dialog);
+    this.desktop.addEventListener("change", () => this.switchLayout());
+    this.render();
+  }
+
+  get isOpen(): boolean {
+    return this.dialog.open && !this.closing;
+  }
+
+  open(options: OpenOptions = {}): void {
+    if (this.closing) {
+      // Reopened mid-close: turn around from where it is.
+      this.stopClosing();
+      this.dialog.classList.add("shown");
+      this.launcher.setAttribute("aria-expanded", "true");
+      this.opener = options.opener ?? this.opener;
+    } else if (!this.dialog.open) {
+      this.opener = options.opener ?? deepActiveElement();
+      this.show();
+    }
+
+    if (options.prefill && this.view === "chat" && !this.conversation.ended) {
+      this.input.value = options.prefill.slice(0, MAX_LENGTH);
+    }
+    // On a phone, focusing the message box opens the keyboard over the sheet:
+    // do it only when there's text to send. Otherwise focus the heading.
+    if (this.view === "chat" && !this.conversation.ended && (options.prefill || this.desktop.matches)) {
+      this.input.focus();
+      const end = this.input.value.length;
+      this.input.setSelectionRange(end, end);
+    } else {
+      this.title.focus();
+    }
+  }
+
+  close(): void {
+    if (!this.dialog.open || this.closing) return;
+    this.dialog.classList.remove("shown");
+    this.launcher.setAttribute("aria-expanded", "false");
+    const finish = () => {
+      this.stopClosing();
+      this.hide();
+      // Only now: while the sheet is still a modal, the page can't take focus.
+      this.restoreFocus();
+    };
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target === this.dialog) finish();
+    };
+    this.dialog.addEventListener("transitionend", onEnd);
+    this.closing = { timer: window.setTimeout(finish, CLOSE_FALLBACK_MS), onEnd };
+  }
+
+  // ---------- Opening and closing ----------
+
+  private show(): void {
+    const sheet = !this.desktop.matches;
+    this.dialog.className = sheet ? "sheet" : "panel";
+    if (!this.config.launcher) this.dialog.classList.add("no-launcher");
+    if (sheet) {
+      this.dialog.showModal();
+      this.lockScroll();
+      this.trackKeyboard(true);
+    } else {
+      this.dialog.show();
+    }
+    this.launcher.setAttribute("aria-expanded", "true");
+    // Lay out the closed position first, so adding `shown` transitions from it.
+    void this.dialog.getBoundingClientRect();
+    this.dialog.classList.add("shown");
+    this.scrollToEnd();
+  }
+
+  private hide(): void {
+    this.dialog.close();
+    this.dialog.classList.remove("shown");
+    this.unlockScroll();
+    this.trackKeyboard(false);
+  }
+
+  private stopClosing(): void {
+    if (!this.closing) return;
+    window.clearTimeout(this.closing.timer);
+    this.dialog.removeEventListener("transitionend", this.closing.onEnd);
+    this.closing = undefined;
+  }
+
+  private restoreFocus(): void {
+    const opener = this.opener;
+    this.opener = null;
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+  }
+
+  /** Crossing the breakpoint while open swaps sheet and panel at once, keeping the conversation. */
+  private switchLayout(): void {
+    if (!this.isOpen) return;
+    const active = deepActiveElement();
+    this.hide();
+    this.show();
+    if (active instanceof HTMLElement && this.dialog.contains(active)) active.focus();
+  }
+
+  private lockScroll(): void {
+    const root = document.documentElement;
+    this.previousOverflow = root.style.overflow;
+    root.style.overflow = "hidden";
+  }
+
+  private unlockScroll(): void {
+    if (this.previousOverflow === null) return;
+    document.documentElement.style.overflow = this.previousOverflow;
+    this.previousOverflow = null;
+  }
+
+  /**
+   * Phones put the on-screen keyboard over the page without resizing it, which
+   * would cover the message box. Lift the sheet above the keyboard and fit it
+   * into what's still visible.
+   */
+  private readonly onViewport = () => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const keyboard = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    this.dialog.style.setProperty("--ca-keyboard", `${Math.round(keyboard)}px`);
+    this.dialog.style.setProperty("--ca-visible", `${Math.round(vv.height)}px`);
+  };
+
+  private trackKeyboard(on: boolean): void {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    if (on) {
+      vv.addEventListener("resize", this.onViewport);
+      vv.addEventListener("scroll", this.onViewport);
+      this.onViewport();
+    } else {
+      vv.removeEventListener("resize", this.onViewport);
+      vv.removeEventListener("scroll", this.onViewport);
+      this.dialog.style.removeProperty("--ca-keyboard");
+      this.dialog.style.removeProperty("--ca-visible");
+    }
+  }
+
+  // ---------- Chat ----------
+
+  private async ask(text: string): Promise<void> {
+    if (!text.trim() || this.conversation.busy || this.conversation.ended) return;
+    const { reply, messages } = this.conversation.ask(text);
+    this.input.value = "";
+    this.render();
+    this.scrollToEnd(true);
+
+    const request = new AbortController();
+    this.request = request;
+    try {
+      const response = await fetch(`${this.api}/api/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client: this.config.client, messages }),
+        signal: request.signal,
+      });
+      if (!response.ok || !response.body) throw new Error(`Chat failed with ${response.status}`);
+      for await (const event of readEvents(response.body)) {
+        this.conversation.apply(reply, event);
+        this.update(reply);
+      }
+      // The stream ended without `done`: the connection dropped mid-reply.
+      if (reply.pending) this.conversation.fail(reply, this.config.errorText);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      console.error("[clinic-assistant]", error);
+      this.conversation.fail(reply, this.config.errorText);
+    } finally {
+      if (this.request === request) this.request = undefined;
+    }
+    this.update(reply);
+    if (this.view === "chat") this.render();
+    this.announce(reply);
+  }
+
+  private startOver(): void {
+    this.request?.abort();
+    this.request = undefined;
+    this.conversation.clear();
+    this.nodes.clear();
+    this.status.textContent = "";
+    this.alert.textContent = "";
+    this.render();
+    if (this.desktop.matches) this.input.focus();
+    else this.title.focus();
+  }
+
+  /** Reads a finished reply to screen readers once, rather than word by word as it streams. */
+  private announce(reply: AssistantItem): void {
+    if (reply.tier === "red-flag") {
+      this.alert.textContent = reply.text;
+      return;
+    }
+    const booking = reply.practitioners.length
+      ? ` Booking options: ${reply.practitioners.map((p) => p.label).join("; ")}.`
+      : "";
+    this.status.textContent = `${reply.text}${booking}`;
+  }
+
+  // ---------- Drawing ----------
+
+  private render(): void {
+    switch (this.view) {
+      case "chat":
+        this.renderChat();
+        break;
+      case "handoff":
+        this.renderHandoff();
+        break;
+      case "sent":
+        this.renderSent();
+        break;
+    }
+  }
+
+  private renderChat(): void {
+    this.title.textContent = this.config.title;
+    this.subtitle.textContent = this.config.subtitle;
+    this.footer.hidden = false;
+
+    const { items, ended, busy } = this.conversation;
+    const wanted: HTMLElement[] = [this.intro];
+    if (items.length === 0 && this.config.suggestions.length > 0) {
+      this.suggestionList ??= this.suggestions();
+      wanted.push(this.suggestionList);
+    }
+    for (const item of items) {
+      let node = this.nodes.get(item);
+      if (!node) {
+        node = item.kind === "visitor" ? this.visitorNode(item.text) : h("div", { class: "assistant" });
+        if (item.kind === "assistant") this.fillReply(node, item);
+        // The red flag appears at once; everything else fades in.
+        if (!(item.kind === "assistant" && item.tier === "red-flag")) node.classList.add("enter");
+        this.nodes.set(item, node);
+      }
+      wanted.push(node);
+    }
+    // Move only what changed, so nodes already on screen stay put.
+    wanted.forEach((node, i) => {
+      if (this.log.children[i] !== node) this.log.insertBefore(node, this.log.children[i] ?? null);
+    });
+    while (this.log.children.length > wanted.length) this.log.lastElementChild!.remove();
+    if (this.body.firstElementChild !== this.log) this.body.replaceChildren(this.log);
+
+    this.input.disabled = ended;
+    this.input.placeholder = ended ? "This chat has ended" : this.config.placeholder;
+    this.send.disabled = ended || busy;
+    this.composer.toggleAttribute("data-ended", ended);
+
+    const left = ended
+      ? h("button", { type: "button", class: "link" }, "Start a new chat")
+      : h("button", { type: "button", class: "link" }, `${this.config.handoff.title} `, h("span", { "aria-hidden": "true" }, "→"));
+    left.addEventListener("click", () => (ended ? this.startOver() : this.goTo("handoff")));
+    this.links.replaceChildren(left, this.config.concept ? h("p", { class: "micro" }, this.config.concept.footer) : "");
+  }
+
+  private suggestions(): HTMLElement {
+    const list = h("div", { class: "suggestions" }, h("p", { class: "caps", id: "ca-try" }, "Try asking"));
+    for (const question of this.config.suggestions) {
+      const row = h(
+        "button",
+        { type: "button", class: "row suggestion" },
+        h("span", { class: "text" }, question),
+        h("span", { class: "arrow", "aria-hidden": "true" }, "→"),
+      );
+      row.addEventListener("click", () => void this.ask(question));
+      list.append(row);
+    }
+    return list;
+  }
+
+  private visitorNode(text: string): HTMLElement {
+    return h("div", { class: "visitor" }, h("span", { class: "sr-only" }, "You: "), text);
+  }
+
+  /** Redraws one reply in place while it streams. */
+  private update(reply: AssistantItem): void {
+    const node = this.nodes.get(reply);
+    if (!node) return;
+    const wasRedFlag = node.classList.contains("red-flag-reply");
+    const follow = this.nearEnd();
+    this.fillReply(node, reply);
+    if (!wasRedFlag && reply.tier === "red-flag") {
+      node.classList.remove("enter");
+      // Bring the whole urgent-care panel into view, starting at its top.
+      this.body.scrollTop = Math.max(0, node.offsetTop - this.log.offsetTop);
+    } else if (follow) {
+      this.scrollToEnd(true);
+    }
+  }
+
+  private fillReply(node: HTMLElement, reply: AssistantItem): void {
+    node.replaceChildren();
+    if (reply.tier === "red-flag" && !reply.failed) {
+      node.classList.add("red-flag-reply");
+      node.append(this.redFlag(reply.text));
+      return;
+    }
+    if (reply.pending && !reply.text) {
+      node.append(
+        h("div", { class: "thinking" }, h("span", { class: "dot", "aria-hidden": "true" }), h("span", {}, "One moment…")),
+      );
+      return;
+    }
+    for (const block of toBlocks(reply.text)) {
+      node.append(block.kind === "p" ? h("p", {}, block.text) : h("ul", {}, block.items.map((item) => h("li", {}, item))));
+    }
+    if (!reply.pending && reply.practitioners.length > 0) {
+      const rows = reply.practitioners.map((p, i) =>
+        h(
+          "div",
+          { class: "row practitioner stagger", style: `--i: ${i}` },
+          h("div", { class: "text" }, h("p", { class: "name" }, p.name), h("p", { class: "role" }, p.title)),
+          h(
+            "a",
+            { class: "book", href: p.bookingUrl, "aria-label": `Book with ${p.name}` },
+            h("span", { class: "underline" }, "Book"),
+          ),
+        ),
+      );
+      const ask = h(
+        "button",
+        { type: "button", class: "link-body stagger", style: `--i: ${rows.length}` },
+        `Not sure which? ${this.config.handoff.title} `,
+        h("span", { "aria-hidden": "true" }, "→"),
+      );
+      ask.addEventListener("click", () => this.goTo("handoff"));
+      node.append(h("div", { class: "practitioners" }, rows), ask);
+    }
+  }
+
+  private redFlag(text: string): HTMLElement {
+    return h(
+      "div",
+      { class: "red-flag" },
+      h("p", { class: "caps" }, "This may need urgent care"),
+      h("p", {}, text),
+      h(
+        "div",
+        {},
+        this.config.emergency.map((line) =>
+          h(
+            "a",
+            { class: "row call", href: `tel:${line.tel}` },
+            h("span", { class: "text" }, h("span", { class: "label", style: "display:block" }, line.label), h("span", { class: "detail" }, line.detail)),
+            h("span", { class: "arrow", "aria-hidden": "true" }, "→"),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Whether the visitor is reading the end of the conversation, not something further up. */
+  private nearEnd(): boolean {
+    const b = this.body;
+    return b.scrollHeight - b.scrollTop - b.clientHeight < 80;
+  }
+
+  private scrollToEnd(force = false): void {
+    if (force || this.nearEnd()) this.body.scrollTop = this.body.scrollHeight;
+  }
+
+  private goTo(view: View): void {
+    this.view = view;
+    this.render();
+    this.body.scrollTop = 0;
+  }
+
+  // ---------- Handoff ----------
+
+  private renderHandoff(): void {
+    const { handoff } = this.config;
+    this.title.textContent = handoff.title;
+    this.subtitle.textContent = handoff.subtitle;
+    this.footer.hidden = true;
+
+    const field = (id: string, label: string, control: HTMLInputElement | HTMLTextAreaElement) => {
+      control.id = id;
+      control.classList.add("field");
+      return h("div", {}, h("label", { class: "name", for: id }, label), control, h("p", { class: "error", id: `${id}-error`, hidden: true }));
+    };
+    const question = h("textarea", { name: "question", required: true, maxlength: MAX_LENGTH, rows: 2 });
+    question.value = this.conversation.lastQuestion;
+    const name = h("input", { name: "name", type: "text", required: true, maxlength: 100, autocomplete: "name" });
+    const contact = h("input", { name: "contact", type: "text", required: true, maxlength: 254, autocomplete: "email" });
+    const time = h("input", { name: "preferredTime", type: "text", maxlength: 200, placeholder: "e.g. weekday mornings" });
+    // The honeypot: hidden from people and screen readers, tempting to bots.
+    const trap = h("input", { name: "website", type: "text", tabindex: -1, autocomplete: "off" });
+
+    const suggested = this.conversation.suggestedPractitioner;
+    const consent = h("input", { type: "checkbox", id: "ca-consent" });
+    const submit = h("button", { type: "submit", class: "submit", disabled: true }, "Send to the front desk");
+    consent.addEventListener("change", () => (submit.disabled = !consent.checked));
+    const failure = h("p", { class: "error", role: "alert", hidden: true });
+    const back = h("button", { type: "button", class: "link" }, h("span", { "aria-hidden": "true" }, "← "), "Back to the chat");
+    back.addEventListener("click", () => {
+      this.goTo("chat");
+      this.title.focus();
+    });
+
+    const form = h(
+      "form",
+      { class: "form", novalidate: true },
+      field("ca-question", "Your question", question),
+      field("ca-name", "Name", name),
+      field("ca-contact", "Email or phone", contact),
+      field("ca-time", "Preferred time (optional)", time),
+      h("div", { "aria-hidden": "true", style: "position:absolute;left:-9999px" }, trap),
+      suggested ? h("p", { class: "chip" }, `Suggested: ${suggested.label}`) : "",
+      h("label", { class: "consent", for: "ca-consent" }, consent, h("span", {}, handoff.consent)),
+      submit,
+      failure,
+      back,
+    );
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.submitHandoff({ form, question, name, contact, time, trap, consent, submit, failure });
+    });
+    this.body.replaceChildren(form);
+    window.setTimeout(() => (question.value ? name : question).focus(), 0);
+  }
+
+  private async submitHandoff(f: {
+    form: HTMLFormElement;
+    question: HTMLTextAreaElement;
+    name: HTMLInputElement;
+    contact: HTMLInputElement;
+    time: HTMLInputElement;
+    trap: HTMLInputElement;
+    consent: HTMLInputElement;
+    submit: HTMLButtonElement;
+    failure: HTMLParagraphElement;
+  }): Promise<void> {
+    if (!f.consent.checked || f.submit.dataset.sending) return;
+    const contact = f.contact.value.trim();
+    const isEmail = contact.includes("@");
+    const errors: [HTMLInputElement | HTMLTextAreaElement, string | null][] = [
+      [f.question, f.question.value.trim() ? null : "Add your question."],
+      [f.name, f.name.value.trim() ? null : "Add your name."],
+      [f.contact, contactError(contact)],
+    ];
+    let first: HTMLElement | undefined;
+    for (const [control, message] of errors) {
+      const error = f.form.querySelector<HTMLElement>(`#${control.id}-error`)!;
+      error.hidden = message === null;
+      error.textContent = message ?? "";
+      if (message) {
+        control.setAttribute("aria-invalid", "true");
+        control.setAttribute("aria-describedby", error.id);
+        first ??= control;
+      } else {
+        control.removeAttribute("aria-invalid");
+        control.removeAttribute("aria-describedby");
+      }
+    }
+    if (first) {
+      first.focus();
+      return;
+    }
+
+    f.submit.dataset.sending = "1";
+    f.submit.textContent = "Sending…";
+    f.failure.hidden = true;
+    const suggested = this.conversation.suggestedPractitioner;
+    try {
+      const response = await fetch(`${this.api}/api/handoff`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client: this.config.client,
+          consent: true,
+          question: f.question.value,
+          name: f.name.value,
+          email: isEmail ? contact : undefined,
+          phone: isEmail ? undefined : contact,
+          preferredTime: f.time.value,
+          practitioner: suggested?.slug,
+          website: f.trap.value,
+        }),
+      });
+      if (!response.ok) throw new Error(`Handoff failed with ${response.status}`);
+      this.goTo("sent");
+      this.title.focus();
+    } catch (error) {
+      console.error("[clinic-assistant]", error);
+      f.failure.textContent = this.config.handoff.failed;
+      f.failure.hidden = false;
+      f.submit.textContent = "Send to the front desk";
+      delete f.submit.dataset.sending;
+    }
+  }
+
+  private renderSent(): void {
+    const { handoff, concept } = this.config;
+    this.title.textContent = handoff.title;
+    this.subtitle.textContent = handoff.subtitle;
+    this.footer.hidden = true;
+
+    const back = h("button", { type: "button", class: "link", style: "align-self:flex-start" }, h("span", { "aria-hidden": "true" }, "← "), "Back to the chat");
+    back.addEventListener("click", () => {
+      this.goTo("chat");
+      this.title.focus();
+    });
+    this.body.replaceChildren(
+      h("p", { class: "sent-title enter" }, "Sent."),
+      h("p", { class: "lead" }, handoff.sentBody),
+      concept ? h("div", { class: "note" }, h("p", { class: "caps" }, "Concept site"), h("p", {}, concept.sentNote)) : "",
+      back,
+    );
+    this.status.textContent = `Sent. ${handoff.sentBody}`;
+  }
+}
+
+/** Mirrors the server's checks (src/handoff/schema.ts), so the visitor hears about a typo before sending. */
+export function contactError(value: string): string | null {
+  if (!value) return "Add an email or a phone number, so the front desk can reply.";
+  if (value.includes("@")) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? null : "That email doesn't look right.";
+  }
+  const digits = value.match(/\d/g)?.length ?? 0;
+  return /^[+()\d\s.-]+$/.test(value) && digits >= 7 && value.length <= 30
+    ? null
+    : "Enter an email, or a phone number with at least 7 digits.";
+}

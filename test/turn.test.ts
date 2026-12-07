@@ -54,8 +54,20 @@ describe("a concern", () => {
         type: "tier",
         tier: "concern",
         practitioners: [
-          { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", bookingUrl: "/book?with=priya-nair" },
-          { slug: "daniel-reyes", label: "Daniel Reyes, physiotherapist", bookingUrl: "/book?with=daniel-reyes" },
+          {
+            slug: "priya-nair",
+            label: "Dr. Priya Nair, chiropractor",
+            name: "Dr. Priya Nair",
+            title: "Chiropractor",
+            bookingUrl: "/book?with=priya-nair",
+          },
+          {
+            slug: "daniel-reyes",
+            label: "Daniel Reyes, physiotherapist",
+            name: "Daniel Reyes",
+            title: "Physiotherapist",
+            bookingUrl: "/book?with=daniel-reyes",
+          },
         ],
       },
       { type: "text", text: "You can " },

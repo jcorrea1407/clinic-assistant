@@ -17,8 +17,33 @@ describe("client config", () => {
     );
   });
 
-  it("rejects a brand colour that isn't #rrggbb", async () => {
-    await expect(loadClient(config({ brandColour: "green" }))).rejects.toThrow(ConfigError);
+  const widget = (overrides: Record<string, unknown>) => ({ ...structuredClone(upland.widget), ...overrides });
+  const theme = (overrides: Record<string, unknown>) => ({ ...structuredClone(upland.widget.theme), ...overrides });
+
+  it("rejects a theme colour that isn't #rrggbb", async () => {
+    const colours = { ...upland.widget.theme.colours, accent: "green" };
+    await expect(loadClient(config({ widget: widget({ theme: theme({ colours }) }) }))).rejects.toThrow(
+      /Config for upland is invalid:[\s\S]*accent/,
+    );
+  });
+
+  it("rejects a font list that could break out of the widget's stylesheet", async () => {
+    const fonts = { display: "Spectral; } body { display: none", body: "Figtree" };
+    await expect(loadClient(config({ widget: widget({ theme: theme({ fonts }) }) }))).rejects.toThrow(ConfigError);
+  });
+
+  it.each(["https://upland.webflow.io/", "https://upland.webflow.io/home", "upland.webflow.io", "ftp://upland.io"])(
+    "rejects %s as an allowed origin",
+    async (bad) => {
+      await expect(loadClient(config({ widget: widget({ allowedOrigins: [bad] }) }))).rejects.toThrow(
+        /allowedOrigins/,
+      );
+    },
+  );
+
+  it("rejects an emergency number that isn't digits", async () => {
+    const emergency = [{ label: "Call 911", detail: "Emergency", tel: "9-1-1" }];
+    await expect(loadClient(config({ widget: widget({ emergency }) }))).rejects.toThrow(ConfigError);
   });
 
   it("rejects an unknown model provider", async () => {
@@ -42,7 +67,7 @@ describe("client config", () => {
 
   it("reports every broken client, not just the first", async () => {
     const error = await loadAllClients([
-      config({ id: "a", brandColour: "x" }),
+      config({ id: "a", model: { provider: "x" } }),
       config({ id: "b", frontDeskInbox: "x" }),
     ]).catch((e: Error) => e);
     expect(String(error)).toContain("Config for a");

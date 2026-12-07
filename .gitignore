@@ -9,3 +9,6 @@ coverage/
 eval/runs/**/traces/
 eval/runs/**/report.html
 eval/runs/**/trajectory/
+
+# Built by npm run build:widget
+public/widget.js

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { practitionerLabel } from "../facts/labels.js";
+import { practitionerLabel, practitionerName } from "../facts/labels.js";
 import type { PublicFactSheet } from "../facts/schema.js";
 import type { ChatMessage, ModelProvider, Usage } from "../model/provider.js";
 
@@ -15,6 +15,10 @@ export interface PractitionerLink {
   slug: string;
   /** e.g. "Dr. Priya Nair, chiropractor" */
   label: string;
+  /** e.g. "Dr. Priya Nair" */
+  name: string;
+  /** e.g. "Chiropractor" */
+  title: string;
   bookingUrl: string;
 }
 
@@ -39,6 +43,14 @@ function clinicFact(facts: PublicFactSheet, slug: string): string {
   const fact = facts.collections.clinicFacts.find((f) => f.slug === slug);
   if (!fact) throw new Error(`Fact sheet has no clinic fact "${slug}"`);
   return fact.value;
+}
+
+/**
+ * Shown when a turn fails, by the server or by the widget when the request
+ * itself fails. The message might have been an emergency, so it says to call 911.
+ */
+export function failureText(phone: string): string {
+  return `Sorry, something went wrong on my side. If this may be an emergency, call 911. Otherwise, please call the front desk at ${phone}.`;
 }
 
 export function classificationSchema(facts: PublicFactSheet) {
@@ -80,7 +92,14 @@ export function practitionersFor(facts: PublicFactSheet, concernSlug: string | n
   return concern.whoTreats.flatMap((slug) => {
     const p = facts.collections.practitioners.find((x) => x.slug === slug);
     if (!p) return [];
-    return [{ slug: p.slug, label: practitionerLabel(p), bookingUrl: p.bookingUrl }];
+    const link = {
+      slug: p.slug,
+      label: practitionerLabel(p),
+      name: practitionerName(p),
+      title: p.displayTitle,
+      bookingUrl: p.bookingUrl,
+    };
+    return [link];
   });
 }
 
@@ -122,8 +141,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
   const { facts, systemPrompt, provider, messages, onUsage } = input;
   const redFlagMessage = clinicFact(facts, "red-flag-message");
   const phone = clinicFact(facts, "phone");
-  // Shown when classification fails, so the message might have been an emergency.
-  const failure = `Sorry, something went wrong on my side. If this may be an emergency, call 911. Otherwise, please call the front desk at ${phone}.`;
+  const failure = failureText(phone);
 
   // "Then stop": once the fixed message has been shown, the conversation is over.
   if (messages.some((m) => m.role === "assistant" && m.content === redFlagMessage)) {

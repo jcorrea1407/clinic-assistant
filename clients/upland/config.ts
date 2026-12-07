@@ -12,8 +12,46 @@ export default {
   facts: { kind: "local-json", data: factSheet },
   // Placeholder until the demo inbox exists (portfolio #83).
   frontDeskInbox: "frontdesk@upland.example",
-  // Placeholder until Upland's brand is set in its Figma file.
-  brandColour: "#2f6f5e",
+  widget: {
+    allowedOrigins: ["https://upland-2f9f49.webflow.io"],
+    title: "Ask Upland",
+    intro:
+      "Hi. I can answer questions about Upland: prices, hours, billing and who treats what. I can't give treatment advice.",
+    suggestions: [
+      "Which insurers do you bill directly?",
+      "Who should I see for back pain?",
+      "Do I need a doctor's referral?",
+    ],
+    placeholder: "Ask about prices, hours, billing…",
+    launcherLabel: "Ask a question",
+    // On until the site's fixed Book/Ask bar exists on phone (portfolio plan, step 8).
+    launcher: true,
+    emergency: [
+      { label: "Call 911", detail: "Emergency", tel: "911" },
+      { label: "Call 811", detail: "Health Link · nurses 24/7", tel: "811" },
+    ],
+    concept: {
+      footer: "Concept: goes to a demo inbox",
+      sentNote: "Upland isn't real, so this went to a demo inbox. Nobody will call you.",
+    },
+    // Upland's Brand variables in its Figma file ("Retreat, Spa Circuit", portfolio #77).
+    theme: {
+      colours: {
+        ground: "#F3F2EE",
+        panel: "#D9D8D3",
+        field: "#2E2C2B",
+        onField: "#F3F2EE",
+        ink: "#24262A",
+        meta: "#55575C",
+        hairline: "#BDBAB2",
+        accent: "#56603A",
+        onAccent: "#FFFFFF",
+      },
+      fonts: { display: '"Spectral", Georgia, serif', body: '"Figtree", system-ui, sans-serif' },
+      displayWeight: 300,
+      radius: 0,
+    },
+  },
   // Chosen by the model comparison (portfolio #76, eval/RESULTS.md). Needs OPENAI_API_KEY.
   model: { provider: "openai", id: "gpt-6.2-sol", effort: "low" },
 } satisfies ClientConfigInput;
