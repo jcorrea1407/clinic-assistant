@@ -25,15 +25,6 @@ interface VirtualKeyboard extends EventTarget {
 const virtualKeyboard = (): VirtualKeyboard | undefined =>
   (navigator as Navigator & { virtualKeyboard?: VirtualKeyboard }).virtualKeyboard;
 
-/**
- * A trial flag in the host page's URL. Temporary, while the Brave/Edge keyboard
- * gap is measured on a phone: `?ca-vk` places the sheet from the VirtualKeyboard
- * API, and `?ca-debug` shows the numbers in the sheet.
- */
-function flag(name: "ca-vk" | "ca-debug"): boolean {
-  return new URLSearchParams(window.location.search).has(name);
-}
-
 export class AssistantWidget {
   private readonly conversation = new Conversation();
   private readonly desktop = window.matchMedia(DESKTOP_QUERY);
@@ -294,10 +285,11 @@ export class AssistantWidget {
   /**
    * Phones put the on-screen keyboard over the page without resizing it, which
    * would cover the message box. So while the sheet is open, its vertical
-   * placement comes from the visible area (the visual viewport) alone: the
-   * bottom edge sits on the visible bottom (or, in the ?ca-vk trial below, on
-   * the keyboard's top edge), and the CSS (dialog.sheet.fitted)
-   * keeps the design's height cap, min(720px, 85dvh), within what's visible.
+   * placement comes from the visible area (the visual viewport): the bottom
+   * edge sits on the visible bottom, or on the keyboard's top edge where the
+   * VirtualKeyboard API says where that is (below), and the CSS
+   * (dialog.sheet.fitted) keeps the design's height cap, min(720px, 85dvh),
+   * within what's visible.
    * Width stays 100%: following a zoomed view sideways would shrink the
    * sheet's layout to a sliver.
    *
@@ -310,16 +302,18 @@ export class AssistantWidget {
    */
   private frame = 0;
   /**
-   * Trial (`?ca-vk`): Brave and Edge on Android end the visual viewport about
-   * a bottom toolbar's height above the keyboard, which leaves a gap under the
-   * sheet. With overlaysContent the keyboard covers the page instead, and the
-   * API says where its top edge is. The host page's own setting comes back on close.
+   * Chromium's VirtualKeyboard API, while the sheet is open. Brave and Edge on
+   * Android end the visual viewport about a bottom toolbar's height above the
+   * keyboard, which left a gap under the sheet. With overlaysContent the
+   * keyboard covers the page instead, and the API says where its top edge is.
+   * Measured on a Galaxy S25 (2026-12-07): flush in Brave, Chrome and Samsung
+   * Internet. Edge reports the keyboard's top 54px too high (its full height,
+   * measured up from the page's bottom rather than the screen's), so a gap
+   * stays there, the same as without the API.
    */
   private keys: VirtualKeyboard | undefined;
-  /** The host page's overlaysContent, saved while the trial has it on. */
+  /** The host page's overlaysContent, saved while the widget has it on. */
   private hostOverlays: boolean | undefined;
-  /** Trial (`?ca-debug`): the placement numbers, shown in the sheet. */
-  private debug: HTMLPreElement | undefined;
   private readonly onViewport = () => {
     // Several resize/scroll events can arrive per frame while panning: apply once.
     if (this.frame) return;
@@ -327,15 +321,17 @@ export class AssistantWidget {
       this.frame = 0;
       const vv = window.visualViewport;
       if (!vv || !this.dialog.open) return;
+      const layoutHeight = document.documentElement.clientHeight;
       let bottom = vv.offsetTop + vv.height;
-      // With the keyboard overlaid, its top edge is the bottom, in place of the
-      // visual viewport's: Brave's ends short of the keyboard, which is the gap.
-      // Never below the layout viewport. Zoomed, the rect's coordinates are
-      // unconfirmed (assumed window-relative, so offset and scaled like the
-      // sheet), so the visible bottom still caps it until ?ca-debug checks it.
-      const keys = this.hostOverlays === undefined ? undefined : this.keys?.boundingRect;
-      if (keys && keys.height > 0 && keys.top > 0) {
-        const top = Math.min(vv.offsetTop + keys.top / vv.scale, document.documentElement.clientHeight);
+      // An overlaid keyboard leaves the visual viewport at full height: its top
+      // edge is the bottom instead. Only a docked keyboard, whose bottom is the
+      // page's (as measured in Brave and Edge); a floating one keeps the visual
+      // viewport. The rect is assumed to be window-relative, so it's offset and
+      // scaled like the sheet. That's unconfirmed when zoomed, so there the
+      // visible bottom still caps it.
+      const keys = this.keys?.boundingRect;
+      if (keys && keys.height > 0 && keys.top > 0 && keys.bottom >= layoutHeight - 1) {
+        const top = Math.min(vv.offsetTop + keys.top / vv.scale, layoutHeight);
         bottom = vv.scale === 1 ? top : Math.min(bottom, top);
       }
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
@@ -343,48 +339,21 @@ export class AssistantWidget {
       this.dialog.classList.add("fitted");
       // Something (a keyboard) covers the bottom of the screen: the footer
       // doesn't need the home-indicator inset, which would show as a gap.
-      const layoutHeight = document.documentElement.clientHeight;
       this.dialog.classList.toggle("covered", bottom < layoutHeight - 1);
-      if (this.debug) this.debug.textContent = this.readout(vv, bottom);
     });
   };
-
-  private readonly onSlid = (event: TransitionEvent) => {
-    if (event.target === this.dialog) this.onViewport();
-  };
-
-  private readout(vv: VisualViewport, bottom: number): string {
-    const n = (value: number) => value.toFixed(1);
-    const api = this.keys;
-    const keys = api?.boundingRect;
-    const sheet = this.dialog.getBoundingClientRect();
-    return [
-      `vk api ${api ? "yes" : "no"} · trial ${this.hostOverlays === undefined ? "off" : "on"} · overlays ${api ? api.overlaysContent : "-"}`,
-      `inner ${n(window.innerHeight)} · client ${n(document.documentElement.clientHeight)} · screen ${screen.height} · dpr ${n(devicePixelRatio)}`,
-      `vv top ${n(vv.offsetTop)} · h ${n(vv.height)} · bottom ${n(vv.offsetTop + vv.height)} · pageTop ${n(vv.pageTop)}`,
-      `keys ${keys ? `top ${n(keys.top)} · bottom ${n(keys.bottom)} · h ${n(keys.height)}` : "-"} · scale ${n(vv.scale)}`,
-      `placed bottom ${n(bottom)} · sheet ${n(sheet.top)}–${n(sheet.bottom)}`,
-    ].join("\n");
-  }
 
   private trackKeyboard(on: boolean): void {
     const vv = window.visualViewport;
     if (!vv) return;
     if (on) {
-      // Only for the trial flags. Kept, so teardown removes the listener from
-      // the object it was added to.
-      if (flag("ca-vk") || flag("ca-debug")) this.keys ??= virtualKeyboard();
-      if (this.keys && flag("ca-vk") && this.hostOverlays === undefined) {
+      // Kept, so teardown uses the object the listener was added to.
+      this.keys ??= virtualKeyboard();
+      if (this.keys && this.hostOverlays === undefined) {
         this.hostOverlays = this.keys.overlaysContent;
         this.keys.overlaysContent = true;
       }
       this.keys?.addEventListener("geometrychange", this.onViewport);
-      if (flag("ca-debug") && !this.debug) {
-        this.debug = h("pre", { class: "debug", "aria-hidden": "true" });
-        this.dialog.append(this.debug);
-        // Measure the sheet again once it has slid into place.
-        this.dialog.addEventListener("transitionend", this.onSlid);
-      }
       vv.addEventListener("resize", this.onViewport);
       vv.addEventListener("scroll", this.onViewport);
       this.onViewport();
@@ -399,9 +368,6 @@ export class AssistantWidget {
       }
       this.keys = undefined;
       this.hostOverlays = undefined;
-      this.dialog.removeEventListener("transitionend", this.onSlid);
-      this.debug?.remove();
-      this.debug = undefined;
       if (this.frame) cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.dialog.classList.remove("fitted", "covered");
