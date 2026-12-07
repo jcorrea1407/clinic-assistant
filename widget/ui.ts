@@ -16,6 +16,24 @@ type View = "chat" | "handoff" | "sent";
 /** Longer than the longest transition, in case `transitionend` never fires (a hidden tab, reduced motion). */
 export const CLOSE_FALLBACK_MS = 600;
 
+/** Chromium's VirtualKeyboard API. TypeScript's DOM types don't have it yet. */
+interface VirtualKeyboard extends EventTarget {
+  overlaysContent: boolean;
+  readonly boundingRect: DOMRectReadOnly;
+}
+
+const virtualKeyboard = (): VirtualKeyboard | undefined =>
+  (navigator as Navigator & { virtualKeyboard?: VirtualKeyboard }).virtualKeyboard;
+
+/**
+ * A trial flag in the host page's URL. Temporary, while the Brave/Edge keyboard
+ * gap is measured on a phone: `?ca-vk` places the sheet from the VirtualKeyboard
+ * API, and `?ca-debug` shows the numbers in the sheet.
+ */
+function flag(name: "ca-vk" | "ca-debug"): boolean {
+  return new URLSearchParams(window.location.search).has(name);
+}
+
 export class AssistantWidget {
   private readonly conversation = new Conversation();
   private readonly desktop = window.matchMedia(DESKTOP_QUERY);
@@ -290,6 +308,15 @@ export class AssistantWidget {
    * the keyboard exactly.
    */
   private frame = 0;
+  /**
+   * Trial (`?ca-vk`): Brave and Edge on Android end the visual viewport about
+   * a bottom toolbar's height above the keyboard, which leaves a gap under the
+   * sheet. With overlaysContent the keyboard covers the page instead, and the
+   * API says where its top edge is. The host page's own setting comes back on close.
+   */
+  private keyboard: { api: VirtualKeyboard; overlaysContent: boolean } | undefined;
+  /** Trial (`?ca-debug`): the placement numbers, shown in the sheet. */
+  private debug: HTMLPreElement | undefined;
   private readonly onViewport = () => {
     // Several resize/scroll events can arrive per frame while panning: apply once.
     if (this.frame) return;
@@ -297,26 +324,60 @@ export class AssistantWidget {
       this.frame = 0;
       const vv = window.visualViewport;
       if (!vv || !this.dialog.open) return;
+      let bottom = vv.offsetTop + vv.height;
+      // An overlaid keyboard leaves the visual viewport at full height: stop at its top.
+      const keys = this.keyboard?.api.boundingRect;
+      if (keys && keys.height > 0) bottom = Math.min(bottom, keys.top);
       this.dialog.style.setProperty("--ca-vv-top", `${vv.offsetTop}px`);
-      this.dialog.style.setProperty("--ca-vv-height", `${vv.height}px`);
+      this.dialog.style.setProperty("--ca-vv-height", `${Math.max(0, bottom - vv.offsetTop)}px`);
       this.dialog.classList.add("fitted");
       // Something (a keyboard) covers the bottom of the screen: the footer
       // doesn't need the home-indicator inset, which would show as a gap.
       const layoutHeight = document.documentElement.clientHeight;
-      this.dialog.classList.toggle("covered", vv.offsetTop + vv.height < layoutHeight - 1);
+      this.dialog.classList.toggle("covered", bottom < layoutHeight - 1);
+      if (this.debug) this.debug.textContent = this.readout(vv, bottom);
     });
   };
+
+  private readout(vv: VisualViewport, bottom: number): string {
+    const n = (value: number) => value.toFixed(1);
+    const api = virtualKeyboard();
+    const keys = api?.boundingRect;
+    const sheet = this.dialog.getBoundingClientRect();
+    return [
+      `vk api ${api ? "yes" : "no"} · trial ${this.keyboard ? "on" : "off"} · overlays ${api ? api.overlaysContent : "-"}`,
+      `inner ${n(window.innerHeight)} · client ${n(document.documentElement.clientHeight)} · screen ${screen.height} · dpr ${n(devicePixelRatio)}`,
+      `vv top ${n(vv.offsetTop)} · h ${n(vv.height)} · bottom ${n(vv.offsetTop + vv.height)} · pageTop ${n(vv.pageTop)}`,
+      `keys ${keys ? `top ${n(keys.top)} · h ${n(keys.height)}` : "-"}`,
+      `placed bottom ${n(bottom)} · sheet ${n(sheet.top)}–${n(sheet.bottom)}`,
+    ].join("\n");
+  }
 
   private trackKeyboard(on: boolean): void {
     const vv = window.visualViewport;
     if (!vv) return;
     if (on) {
+      const api = virtualKeyboard();
+      if (api && flag("ca-vk") && !this.keyboard) {
+        this.keyboard = { api, overlaysContent: api.overlaysContent };
+        api.overlaysContent = true;
+      }
+      api?.addEventListener("geometrychange", this.onViewport);
+      if (flag("ca-debug") && !this.debug) {
+        this.debug = h("pre", { class: "debug", "aria-hidden": "true" });
+        this.dialog.append(this.debug);
+      }
       vv.addEventListener("resize", this.onViewport);
       vv.addEventListener("scroll", this.onViewport);
       this.onViewport();
     } else {
       vv.removeEventListener("resize", this.onViewport);
       vv.removeEventListener("scroll", this.onViewport);
+      virtualKeyboard()?.removeEventListener("geometrychange", this.onViewport);
+      if (this.keyboard) this.keyboard.api.overlaysContent = this.keyboard.overlaysContent;
+      this.keyboard = undefined;
+      this.debug?.remove();
+      this.debug = undefined;
       if (this.frame) cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.dialog.classList.remove("fitted", "covered");

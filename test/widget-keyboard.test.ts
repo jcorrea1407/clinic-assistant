@@ -15,6 +15,7 @@ class FakeViewport extends EventTarget {
   height = 780;
   offsetTop = 0;
   offsetLeft = 0;
+  pageTop = 0;
   scale = 1;
   set(changes: Partial<Omit<FakeViewport, "set" | keyof EventTarget>>, type = "resize") {
     Object.assign(this, changes);
@@ -111,5 +112,104 @@ describe("the values that place the phone sheet", () => {
     const rule = styles.replace(/\s+/g, " ");
     expect(rule).toContain("dialog.sheet.fitted { --ca-sheet-height: min(720px, 85dvh, var(--ca-vv-height));");
     expect(rule).toContain("inset: calc(var(--ca-vv-top) + var(--ca-vv-height) - var(--ca-sheet-height)) 0 auto 0;");
+  });
+});
+
+/** Chromium's VirtualKeyboard API, as Brave and Edge have it. */
+class FakeKeyboard extends EventTarget {
+  overlaysContent = false;
+  boundingRect = new DOMRect(0, 0, 0, 0);
+  show(top: number, height: number) {
+    this.boundingRect = new DOMRect(0, top, 390, height);
+    this.dispatchEvent(new Event("geometrychange"));
+  }
+}
+
+describe("the keyboard trial flags (?ca-vk, ?ca-debug)", () => {
+  let keys: FakeKeyboard;
+  const reopen = (url: string) => {
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(url);
+    widget.open();
+    nextFrame();
+  };
+
+  beforeEach(() => {
+    keys = new FakeKeyboard();
+    Object.defineProperty(navigator, "virtualKeyboard", { value: keys, configurable: true });
+  });
+
+  afterEach(() => {
+    (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL("https://site.test/");
+    delete (navigator as { virtualKeyboard?: unknown }).virtualKeyboard;
+  });
+
+  it("leave the keyboard alone without ?ca-vk", () => {
+    reopen("https://site.test/");
+    keys.show(500, 280);
+    nextFrame();
+    expect(keys.overlaysContent).toBe(false);
+    expect(placement()).toEqual({ top: "0px", height: "780px" });
+  });
+
+  it("with ?ca-vk, overlay the keyboard and sit the sheet on its top edge", () => {
+    reopen("https://site.test/?ca-vk");
+    expect(keys.overlaysContent).toBe(true);
+    // The Brave case: the visual viewport ends 50px above the keyboard.
+    vv.set({ height: 450 });
+    keys.show(500.5, 279.5);
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "450px" });
+    // Overlaid, the visual viewport keeps its full height: the keyboard's top wins.
+    vv.set({ height: 780 });
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "500.5px" });
+    expect(dialog.classList.contains("covered")).toBe(true);
+    keys.show(0, 0);
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "780px" });
+    expect(dialog.classList.contains("covered")).toBe(false);
+  });
+
+  it("with ?ca-vk, give the host page its own setting back on close", () => {
+    keys.overlaysContent = true;
+    reopen("https://site.test/?ca-vk");
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    expect(keys.overlaysContent).toBe(true);
+    keys.overlaysContent = false;
+    widget.open();
+    nextFrame();
+    expect(keys.overlaysContent).toBe(true);
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    expect(keys.overlaysContent).toBe(false);
+    keys.show(500, 280);
+    nextFrame();
+    expect(placement()).toEqual({ top: "", height: "" });
+  });
+
+  it("with ?ca-vk and no API, keep the visual-viewport placement", () => {
+    delete (navigator as { virtualKeyboard?: unknown }).virtualKeyboard;
+    reopen("https://site.test/?ca-vk");
+    vv.set({ height: 450 });
+    nextFrame();
+    expect(placement()).toEqual({ top: "0px", height: "450px" });
+  });
+
+  it("with ?ca-debug, show the numbers in the sheet while it's open", () => {
+    const readout = () => dialog.querySelector(".debug");
+    expect(readout()).toBeNull();
+    reopen("https://site.test/?ca-debug&ca-vk");
+    keys.show(500, 280);
+    nextFrame();
+    expect(readout()?.getAttribute("aria-hidden")).toBe("true");
+    expect(readout()?.textContent).toContain("trial on · overlays true");
+    expect(readout()?.textContent).toContain("keys top 500.0 · h 280.0");
+    expect(readout()?.textContent).toContain("placed bottom 500.0");
+    widget.close();
+    vi.advanceTimersByTime(CLOSE_FALLBACK_MS);
+    expect(readout()).toBeNull();
   });
 });

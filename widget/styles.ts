@@ -178,6 +178,22 @@ dialog.sheet.fitted {
   inset: calc(var(--ca-vv-top) + var(--ca-vv-height) - var(--ca-sheet-height)) 0 auto 0;
 }
 dialog.sheet.covered footer { padding-bottom: 16px; }
+/* Trial readout (?ca-debug in the page's URL), for measuring on a phone. */
+.debug {
+  position: absolute;
+  top: 24px;
+  left: 8px;
+  right: 8px;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 8px;
+  font: 11px/1.4 ui-monospace, monospace;
+  white-space: pre-wrap;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.8);
+  border-radius: 6px;
+  pointer-events: none;
+}
 /* The scrim (::backdrop) is in backdropStyles(): before 2023 it didn't inherit custom properties. */
 
 /* Desktop: a 400 x 640 panel docked bottom-right, above the launcher. */
