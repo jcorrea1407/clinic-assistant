@@ -60,6 +60,7 @@ describe("a concern", () => {
             name: "Dr. Priya Nair",
             title: "Chiropractor",
             bookingUrl: "/book?with=priya-nair",
+            firstVisit: { price: "$130", minutes: 45 },
           },
           {
             slug: "daniel-reyes",
@@ -67,6 +68,7 @@ describe("a concern", () => {
             name: "Daniel Reyes",
             title: "Physiotherapist",
             bookingUrl: "/book?with=daniel-reyes",
+            firstVisit: { price: "$140", minutes: 60 },
           },
         ],
       },
@@ -82,8 +84,9 @@ describe("a concern", () => {
     const tier = (await turn(provider)).find((e) => e.type === "tier");
     expect(tier).toMatchObject({
       practitioners: [
-        { label: "Hannah Brooks, registered massage therapist (RMT)" },
-        { label: "Liam Fraser, registered massage therapist (RMT)" },
+        // Massage is priced by length, not first visit, so no price on these rows.
+        { label: "Hannah Brooks, registered massage therapist (RMT)", firstVisit: null },
+        { label: "Liam Fraser, registered massage therapist (RMT)", firstVisit: null },
       ],
     });
   });

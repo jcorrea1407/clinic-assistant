@@ -602,7 +602,7 @@ export class AssistantWidget {
         h(
           "div",
           { class: "row practitioner stagger", style: `--i: ${i}` },
-          h("div", { class: "text" }, h("p", { class: "name" }, p.name), h("p", { class: "role" }, p.title)),
+          h("div", { class: "text" }, h("p", { class: "name" }, p.name), h("p", { class: "role" }, roleLine(p))),
           h(
             "a",
             { class: "book", href: p.bookingUrl, "aria-label": `Book with ${p.name}` },
@@ -843,4 +843,9 @@ export function contactError(value: string): string | null {
   return /^[+()\d\s.-]+$/.test(value) && digits >= 7 && value.length <= 30
     ? null
     : "Enter an email, or a phone number with at least 7 digits.";
+}
+
+/** "Chiropractor · first visit $130 · 45 min", as in Figma's routing state. */
+export function roleLine(p: PractitionerLink): string {
+  return p.firstVisit ? `${p.title} · first visit ${p.firstVisit.price} · ${p.firstVisit.minutes} min` : p.title;
 }
