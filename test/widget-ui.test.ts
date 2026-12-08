@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createWidgetHandler } from "../src/widget/handler.js";
 import type { WidgetConfig } from "../src/widget/types.js";
-import { AssistantWidget } from "../widget/ui.js";
+import { AssistantWidget, roleLine } from "../widget/ui.js";
 
 const config: WidgetConfig = await (
   await createWidgetHandler().fetch(new Request("https://api.test/api/widget?client=upland"))
@@ -232,5 +232,17 @@ describe("the widget", () => {
     $<HTMLInputElement>("#ca-consent").click();
     expect(submit.disabled).toBe(false);
     expect($("label.consent").textContent).toBe(config.handoff.consent);
+  });
+});
+
+describe("roleLine", () => {
+  const priya = { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", name: "Dr. Priya Nair", title: "Chiropractor", bookingUrl: "/book?with=priya-nair" };
+
+  it("adds the first-visit price and minutes when there is one", () => {
+    expect(roleLine({ ...priya, firstVisit: { price: "$130", minutes: 45 } })).toBe("Chiropractor · first visit $130 · 45 min");
+  });
+
+  it("prints only the title when there's no price", () => {
+    expect(roleLine({ ...priya, firstVisit: null })).toBe("Chiropractor");
   });
 });

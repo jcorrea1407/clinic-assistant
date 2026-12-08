@@ -12,7 +12,7 @@
       "reviewBy": "Date after which the line must be rechecked (e.g. Care-First starts 2027-01-01). null = no known expiry.",
       "internalNote": "For editors only. Never shown on the site or said by the assistant.",
       "minutes": "Clinic facts: how long the visit a price is for, in minutes. null for anything that isn't a visit price.",
-      "firstVisitPrice": "Practitioners: the slug of the clinic fact holding their first-visit price (it must have minutes). The assistant shows it on Book rows. null = no price shown."
+      "firstVisitPrice": "Practitioners: the slug of the clinic fact holding their first-visit price (it must have minutes). The assistant shows it on Book rows. null = no first-visit price, so the row shows only the role (Upland's RMTs: massage is priced by length, not first visit)."
     },
     "research": "Public rules: docs/reports/alberta-clinic-rules.md (#69). Price ranges: docs/reports/nw-calgary-clinic-prices.md. Both gitignored.",
     "wordmark": "The nav and footer show the clinic's logo file if it has one (an image field, with a compact version for wide logos), otherwise the short name over the optional descriptor (ADR 0004). Upland has no logo file, so it uses the name.",
@@ -631,7 +631,7 @@
         ],
         "languages": "English",
         "bookingUrl": "/book?with=hannah-brooks",
-        "firstVisitPrice": "price-massage-60",
+        "firstVisitPrice": null,
         "portraitAlt": "AI-generated portrait of Hannah Brooks, registered massage therapist · not a real person",
         "kind": "clinic-policy",
         "internalNote": "RMT is an association credential, not a provincial title: massage isn't regulated in Alberta. The assistant never implies a regulator. A real clinic names each RMT's association."
@@ -650,7 +650,7 @@
         ],
         "languages": "English",
         "bookingUrl": "/book?with=liam-fraser",
-        "firstVisitPrice": "price-massage-60",
+        "firstVisitPrice": null,
         "portraitAlt": "AI-generated portrait of Liam Fraser, registered massage therapist · not a real person",
         "kind": "clinic-policy",
         "internalNote": "RMT is an association credential, not a provincial title: massage isn't regulated in Alberta. The assistant never implies a regulator. A real clinic names each RMT's association."

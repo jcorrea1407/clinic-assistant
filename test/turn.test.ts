@@ -84,8 +84,9 @@ describe("a concern", () => {
     const tier = (await turn(provider)).find((e) => e.type === "tier");
     expect(tier).toMatchObject({
       practitioners: [
-        { label: "Hannah Brooks, registered massage therapist (RMT)" },
-        { label: "Liam Fraser, registered massage therapist (RMT)" },
+        // Massage is priced by length, not first visit, so no price on these rows.
+        { label: "Hannah Brooks, registered massage therapist (RMT)", firstVisit: null },
+        { label: "Liam Fraser, registered massage therapist (RMT)", firstVisit: null },
       ],
     });
   });
