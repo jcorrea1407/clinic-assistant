@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Conversation, MAX_MESSAGES, toBlocks } from "../widget/conversation.js";
+import { Conversation, MAX_MESSAGES, toBlocks, topicName } from "../widget/conversation.js";
 import { contactError, EMAIL } from "../widget/ui.js";
 
 const priya = {
@@ -162,5 +162,13 @@ describe("contactError", () => {
 
   it.each(["", "sam@", "sam@example", "555", "call me", "maría@gmail.com", "jo@x.c", "a..b@example.com"])("rejects %j", (value) => {
     expect(contactError(value)).not.toBeNull();
+  });
+});
+
+describe("topicName", () => {
+  it("turns a category slug into the label's words", () => {
+    expect(topicName("billing")).toBe("Billing");
+    expect(topicName("first-visit")).toBe("First visit");
+    expect(topicName("wcb")).toBe("WCB");
   });
 });

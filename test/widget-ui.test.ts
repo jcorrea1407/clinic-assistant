@@ -80,6 +80,37 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("labels a fact answer with its source once the reply is done", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [] },
+        { type: "text", text: "Yes, we bill Alberta Blue Cross directly." },
+        { type: "done", ended: false, topic: "billing" },
+      ]),
+    );
+    widget.open();
+    root.querySelectorAll<HTMLButtonElement>(".suggestion")[0]!.click();
+    await vi.waitFor(() => expect(root.querySelector(".source")).not.toBeNull());
+    expect($(".source").textContent).toBe("From Upland's facts · Billing");
+    vi.restoreAllMocks();
+  });
+
+  it("shows no source label when the reply has no topic", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [] },
+        { type: "text", text: "I don't know that. I can pass it to the front desk." },
+        { type: "done", ended: false },
+      ]),
+    );
+    widget.open();
+    root.querySelectorAll<HTMLButtonElement>(".suggestion")[0]!.click();
+    await vi.waitFor(() => expect(widget.isOpen && !root.querySelector(".thinking")).toBe(true));
+    await vi.waitFor(() => expect($("[role=status]").textContent).toContain("I don't know that"));
+    expect(root.querySelector(".source")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it("locks the message box after a red flag until a new chat starts", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       sse([

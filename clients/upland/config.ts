@@ -24,6 +24,7 @@ export default {
     ],
     placeholder: "Ask about prices, hours, billing…",
     launcherLabel: "Ask a question",
+    sourceLabel: "From Upland's facts",
     // On until the site's fixed Book/Ask bar exists on phone (portfolio plan, step 8).
     launcher: true,
     emergency: [

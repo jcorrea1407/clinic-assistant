@@ -243,6 +243,8 @@ dialog.panel header { padding-top: 16px; }
 .body-inner { display: flex; flex-direction: column; gap: 16px; }
 
 .assistant { display: flex; flex-direction: column; gap: 8px; }
+/* Under a fact answer: "From Upland's facts · Billing". Set in capitals here, so screen readers read words, not letters. */
+.source { font-size: 11px; line-height: 14px; color: var(--ca-meta); text-transform: uppercase; }
 .assistant ul { padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .visitor { align-self: flex-end; max-width: 80%; background: var(--ca-panel); padding: 10px 14px; border-radius: var(--ca-radius); white-space: pre-wrap; overflow-wrap: anywhere; }
 

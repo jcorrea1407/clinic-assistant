@@ -30,8 +30,13 @@ export type ChatEvent =
   /** Replaces all text sent so far this turn (the reply was declined mid-stream). */
   | { type: "replace"; text: string }
   | { type: "error"; text: string }
-  /** `ended`: the conversation is over and the widget should stop taking input. */
-  | { type: "done"; ended: boolean };
+  /**
+   * `ended`: the conversation is over and the widget should stop taking input.
+   * `topic`: the fact-sheet category that answered a question, for the source
+   * label. Only sent when the reply was a question the fact sheet answers and it
+   * finished as written (not declined, cut short or failed).
+   */
+  | { type: "done"; ended: boolean; topic?: string };
 
 export interface TurnInput {
   facts: PublicFactSheet;
@@ -55,8 +60,15 @@ export function failureText(phone: string): string {
   return `Sorry, something went wrong on my side. If this may be an emergency, call 911. Otherwise, please call the front desk at ${phone}.`;
 }
 
+/** The categories the assistant can see: clinic facts (site-only ones are already gone) and FAQs. */
+export function topics(facts: PublicFactSheet): string[] {
+  const { clinicFacts, faq } = facts.collections;
+  return [...new Set([...clinicFacts, ...faq].map((line) => line.category))];
+}
+
 export function classificationSchema(facts: PublicFactSheet) {
   const concerns = facts.collections.concerns.map((c) => c.slug) as [string, ...string[]];
+  const categories = topics(facts) as [string, ...string[]];
   return z.object({
     tier: z.enum(["red-flag", "advice-request", "concern", "question"]),
     /**
@@ -65,6 +77,8 @@ export function classificationSchema(facts: PublicFactSheet) {
      * red-flag tier.
      */
     concern: z.enum(concerns).nullable().catch(null),
+    /** Lenient the same way: a bad topic only loses the source label. */
+    topic: z.enum(categories).nullable().catch(null),
   });
 }
 
@@ -83,8 +97,10 @@ ${triggers}
 
 concern: the slug of the concern from the fact sheet that the message is about, or null if none fits. The slugs: ${concerns}.
 
+topic: only for a "question" that the fact sheet answers: the "category" of the clinic fact or FAQ that holds the answer. null if the fact sheet doesn't answer it, if it's off-topic, or for any other tier. The categories: ${topics(facts).join(", ")}.
+
 Answer with only this JSON object, no code fence and no other text:
-{"tier": "red-flag" | "advice-request" | "concern" | "question", "concern": "<slug>" | null}`;
+{"tier": "red-flag" | "advice-request" | "concern" | "question", "concern": "<slug>" | null, "topic": "<category>" | null}`;
 }
 
 /** The schema guarantees the fact exists and has minutes. */
@@ -174,7 +190,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
     return;
   }
 
-  const { tier, concern } = classification.value;
+  const { tier, concern, topic } = classification.value;
   if (tier === "red-flag") {
     yield { type: "tier", tier, practitioners: [] };
     yield { type: "text", text: redFlagMessage };
@@ -185,6 +201,8 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
   const practitioners = tier === "question" ? [] : practitionersFor(facts, concern);
   yield { type: "tier", tier, practitioners };
 
+  // The label says the reply came from the facts, so it goes only on a reply that stood as written.
+  let source = tier === "question" ? topic : null;
   const declined = `Sorry, I can't help with that here. You can ask the front desk at ${phone}.`;
   const cutShort = `Sorry, my answer was cut short. You can ask the front desk at ${phone}.`;
   try {
@@ -200,16 +218,22 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
         yield { type: "replace", text: "" };
       } else {
         onUsage?.("reply", event.usage);
-        if (event.stopReason === "refusal") yield { type: "replace", text: declined };
-        // A cut-off answer can mislead (half a price list), so it never stands.
-        else if (event.stopReason === "max_tokens") yield { type: "replace", text: cutShort };
+        if (event.stopReason === "refusal") {
+          source = null;
+          yield { type: "replace", text: declined };
+        } else if (event.stopReason === "max_tokens") {
+          // A cut-off answer can mislead (half a price list), so it never stands.
+          source = null;
+          yield { type: "replace", text: cutShort };
+        }
       }
     }
   } catch (error) {
     console.error("reply failed", error);
     // `error`, not `replace`: the widget then drops the turn's Book buttons and
     // keeps the failure text out of the history it sends back.
+    source = null;
     yield { type: "error", text: failure };
   }
-  yield { type: "done", ended: false };
+  yield source ? { type: "done", ended: false, topic: source } : { type: "done", ended: false };
 }

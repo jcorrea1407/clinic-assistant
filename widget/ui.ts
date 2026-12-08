@@ -1,5 +1,5 @@
 import type { PractitionerLink, WidgetConfig } from "../src/widget/types.js";
-import { Conversation, MAX_LENGTH, toBlocks, type AssistantItem, type Item } from "./conversation.js";
+import { Conversation, MAX_LENGTH, toBlocks, topicName, type AssistantItem, type Item } from "./conversation.js";
 import { deepActiveElement, h } from "./dom.js";
 import { readEvents } from "./sse.js";
 import { backdropStyles, DESKTOP_QUERY, styles, themeVariables } from "./styles.js";
@@ -596,6 +596,9 @@ export class AssistantWidget {
     }
     for (const block of toBlocks(reply.text)) {
       node.append(block.kind === "p" ? h("p", {}, block.text) : h("ul", {}, block.items.map((item) => h("li", {}, item))));
+    }
+    if (!reply.pending && !reply.failed && reply.topic) {
+      node.append(h("p", { class: "source" }, `${this.config.sourceLabel} · ${topicName(reply.topic)}`));
     }
     if (!reply.pending && reply.practitioners.length > 0) {
       const rows = reply.practitioners.map((p, i) =>
