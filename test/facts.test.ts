@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import uplandSheet from "../clients/upland/fact-sheet.json" with { type: "json" };
-import { FactSheetError, localJsonSource, parseFactSheet } from "../src/facts/source.js";
+import { FactSheetError, parseFactSheet } from "../src/facts/source.js";
 
 const sheet = () => structuredClone(uplandSheet) as typeof uplandSheet;
 
@@ -55,12 +55,12 @@ describe("fact sheet validation", () => {
   });
 });
 
-describe("local JSON source", () => {
+describe("parseFactSheet", () => {
   it("strips every internalNote before the facts leave the loader", async () => {
     const raw = sheet();
     expect(JSON.stringify(raw)).toContain("internalNote");
 
-    const facts = await localJsonSource(raw).load();
+    const facts = parseFactSheet(raw);
     const json = JSON.stringify(facts);
     expect(json).not.toContain("internalNote");
     // A note's text must not survive under another key either.
@@ -68,7 +68,7 @@ describe("local JSON source", () => {
   });
 
   it("keeps the facts themselves", async () => {
-    const facts = await localJsonSource(sheet()).load();
+    const facts = parseFactSheet(sheet());
     expect(facts.clinic).toBe("Upland Physio, Chiro & Massage");
     expect(facts.collections.practitioners).toHaveLength(5);
     expect(facts.collections.redFlagTriggers.map((t) => t.slug)).toContain("chest-pain");
@@ -79,7 +79,7 @@ describe("local JSON source", () => {
     const siteSlugs = raw.collections.clinicFacts.filter((f) => f.category === "site").map((f) => f.slug);
     expect(siteSlugs).toEqual(expect.arrayContaining(["short-name", "descriptor", "instagram", "facebook"]));
 
-    const facts = await localJsonSource(raw).load();
+    const facts = parseFactSheet(raw);
     const slugs = facts.collections.clinicFacts.map((f) => f.slug);
     for (const slug of siteSlugs) expect(slugs).not.toContain(slug);
     expect(JSON.stringify(facts)).not.toContain("?from=");

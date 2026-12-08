@@ -2,9 +2,9 @@ import { z } from "zod";
 import { FactSheetSchema, toPublic, type PublicFactSheet } from "./schema.js";
 
 /**
- * Where a client's facts come from. The rest of the app only sees the
- * validated, note-free sheet, so swapping the source (local JSON now, the
- * Webflow CMS in #82) changes nothing downstream.
+ * A live source of a client's facts, such as the Webflow CMS. The rest of the
+ * app only sees the validated, note-free sheet, so the source changes nothing
+ * downstream. A bundled sheet is simply parsed with parseFactSheet.
  */
 export interface FactSource {
   load(): Promise<PublicFactSheet>;
@@ -21,13 +21,4 @@ export function parseFactSheet(raw: unknown): PublicFactSheet {
     throw new FactSheetError(z.prettifyError(result.error));
   }
   return toPublic(result.data);
-}
-
-/** A fact sheet bundled with the deploy, e.g. `clients/upland/fact-sheet.json`. */
-export function localJsonSource(raw: unknown): FactSource {
-  return {
-    async load() {
-      return parseFactSheet(raw);
-    },
-  };
 }

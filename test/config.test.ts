@@ -61,6 +61,16 @@ describe("client config", () => {
     await expect(loadClient(config({ facts }))).rejects.toThrow("Fact sheet for upland is invalid");
   });
 
+  it("rejects a Webflow collection ID that isn't 24 hex characters", async () => {
+    const facts = { ...structuredClone(upland.facts), collections: { ...upland.facts.collections, faq: "faq" } };
+    await expect(loadClient(config({ facts }))).rejects.toThrow(/Config for upland is invalid:[\s\S]*faq/);
+  });
+
+  it("checks a Webflow client's bundled fallback sheet, without calling Webflow", async () => {
+    const facts = { ...structuredClone(upland.facts), fallback: { meta: { clinic: "X" }, collections: {} } };
+    await expect(loadClient(config({ facts }))).rejects.toThrow("Fact sheet for upland is invalid");
+  });
+
   it("rejects two clients with the same id", async () => {
     await expect(loadAllClients([config(), config()])).rejects.toThrow('Two clients share the id "upland"');
   });
