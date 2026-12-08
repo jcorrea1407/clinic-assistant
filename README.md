@@ -32,9 +32,9 @@ Limits: 1–20 messages, each up to 2,000 characters, and the last one must be f
 |---|---|
 | `{ "type": "tier", "tier", "practitioners" }` | Always first, unless there's an error. `practitioners` is `[{ slug, label, name, title, bookingUrl, firstVisit }]`, where `label` is "Dr. Priya Nair, chiropractor", `name` is "Dr. Priya Nair", `title` is "Chiropractor" and `firstVisit` is `{ price: "$130", minutes: 45 }` (or `null` when the fact sheet gives no price); the widget renders them as booking buttons. |
 | `{ "type": "text", "text" }` | A piece of the reply. Append it. |
-| `{ "type": "replace", "text" }` | Throw away the text so far this turn and show this instead. Sent when the reply is declined or cut off (a fixed message), or with `""` when a fallback model takes over partway, in which case its `text` events follow. |
+| `{ "type": "replace", "text" }` | Throw away the text so far this turn and show this instead. Sent when the reply is declined, or stops before finishing for any reason (a fixed message), or with `""` when a fallback model takes over partway, in which case its `text` events follow. |
 | `{ "type": "error", "text" }` | A fixed message to show instead of a reply, replacing any text so far: the turn failed. The widget drops that turn's Book buttons and leaves it out of the history it sends. |
-| `{ "type": "done", "ended", "topic"? }` | Always last. `ended: true` means the conversation is over: stop taking input. `topic` (e.g. `"billing"`) is the fact-sheet category that answered a question; it's sent only when the classifier named one and the reply stood as written (not declined, cut short or failed). The widget shows it as the source label. |
+| `{ "type": "done", "ended", "topic"? }` | Always last. `ended: true` means the conversation is over: stop taking input. `topic` (e.g. `"billing"`) is the fact-sheet category that answered a question; it's sent only when the classifier named one and the reply stood as written (not declined, cut short or failed). The widget shows it as the source label, and treats a missing or `null` topic the same: no label. |
 
 ### The three tiers
 

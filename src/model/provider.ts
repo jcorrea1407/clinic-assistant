@@ -38,7 +38,11 @@ export type StreamEvent =
   | { type: "text"; text: string }
   /** A fallback model took over partway: discard the text so far; its reply follows. */
   | { type: "restart" }
-  /** Always last. On "refusal", discard the text already streamed. */
+  /**
+   * Always last. On "refusal", discard the text already streamed. runTurn treats
+   * anything but "end_turn" as unfinished and replaces the text, so an adapter must
+   * map every clean finish (e.g. a stop sequence, if one is ever configured) to "end_turn".
+   */
   | { type: "end"; stopReason: "end_turn" | "max_tokens" | "refusal" | "other"; usage: Usage };
 
 export interface ModelProvider {

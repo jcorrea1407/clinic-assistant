@@ -27,7 +27,7 @@ export interface PractitionerLink {
 export type ChatEvent =
   | { type: "tier"; tier: Tier; practitioners: PractitionerLink[] }
   | { type: "text"; text: string }
-  /** Replaces all text sent so far this turn (the reply was declined mid-stream). */
+  /** Replaces all text sent so far this turn: the reply was declined or stopped before finishing (a fixed message), or `""` when a fallback model takes over. */
   | { type: "replace"; text: string }
   | { type: "error"; text: string }
   /**
@@ -36,7 +36,7 @@ export type ChatEvent =
    * label. Only sent when the reply was a question the fact sheet answers and it
    * finished as written (not declined, cut short or failed).
    */
-  | { type: "done"; ended: boolean; topic?: string };
+  | { type: "done"; ended: boolean; topic?: string | null };
 
 export interface TurnInput {
   facts: PublicFactSheet;
@@ -221,8 +221,8 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
         onUsage?.("reply", event.usage);
         if (event.stopReason === "end_turn" && tier === "question") source = topic;
         if (event.stopReason === "refusal") yield { type: "replace", text: declined };
-        // A cut-off answer can mislead (half a price list), so it never stands.
-        else if (event.stopReason === "max_tokens") yield { type: "replace", text: cutShort };
+        // Any other unfinished answer can mislead (half a price list), so it never stands.
+        else if (event.stopReason !== "end_turn") yield { type: "replace", text: cutShort };
       }
     }
   } catch (error) {
