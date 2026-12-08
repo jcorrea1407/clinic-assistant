@@ -8,7 +8,7 @@ export function fakeProvider(script: {
   classify?: ClassifyResult<unknown> | (() => never) | (ClassifyResult<unknown> | (() => never))[];
   /** Text pieces, or a restart where a fallback model takes over. */
   reply?: (string | { type: "restart" })[];
-  stopReason?: "end_turn" | "refusal" | "max_tokens";
+  stopReason?: "end_turn" | "refusal" | "max_tokens" | "other";
 }) {
   const calls = { classify: [] as ModelRequest[], stream: [] as ModelRequest[] };
   const provider: ModelProvider = {

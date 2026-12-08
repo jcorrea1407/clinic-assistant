@@ -166,7 +166,7 @@ It adds a launcher button ("Ask a question", bottom right) and renders everythin
 
 **What it shows.**
 - The intro and up to four suggested questions, then the conversation. Replies stream in.
-- Under a fact answer with a `topic`, a source label in small capitals: "From Upland's facts · Billing" (`widget.sourceLabel`, then the category's name). The topic comes from the classifier reading the question, so it says which part of the facts the question was about; it isn't a citation of the reply.
+- Under a fact answer with a `topic`, a source label in capitals: "From Upland's facts · Billing" (`widget.sourceLabel`, then the category's name). The topic comes from the classifier reading the question, so it says which part of the facts the question was about; it isn't a citation of the reply.
 - After a routing reply, a row per practitioner (name, then role, first-visit price and minutes) with a Book button (`bookingUrl`), and "Not sure which? Ask the front desk".
 - A red flag shows the fixed message on a dark panel with call links (`emergency` in the config), and the message box locks until "Start a new chat".
 - **Ask the front desk** opens the handoff form: the question (prefilled with the visitor's last message), name, email or phone, an optional preferred time, the consent box, and Send, which stays disabled until the box is ticked. If the last routing named exactly one practitioner, the handoff is tagged with them.

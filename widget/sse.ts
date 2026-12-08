@@ -64,7 +64,7 @@ function isChatEvent(value: unknown): value is ChatEvent {
     case "error":
       return typeof v.text === "string";
     case "done":
-      return typeof v.ended === "boolean" && (v.topic === undefined || typeof v.topic === "string");
+      return typeof v.ended === "boolean" && (v.topic == null || typeof v.topic === "string");
     default:
       return false;
   }

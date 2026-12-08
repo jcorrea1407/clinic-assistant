@@ -227,8 +227,8 @@ describe("the source topic", () => {
     expect((await turn(provider)).at(-1)).toEqual({ type: "done", ended: false });
   });
 
-  it("isn't sent when the reply is declined or cut short", async () => {
-    for (const stopReason of ["refusal", "max_tokens"] as const) {
+  it("isn't sent when the reply is declined, cut short or stopped for another reason", async () => {
+    for (const stopReason of ["refusal", "max_tokens", "other"] as const) {
       const { provider } = fakeProvider({ classify: classified("question", null, "billing"), reply: ["Partial"], stopReason });
       expect((await turn(provider)).at(-1)).toEqual({ type: "done", ended: false });
     }

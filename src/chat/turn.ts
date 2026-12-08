@@ -201,8 +201,9 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
   const practitioners = tier === "question" ? [] : practitionersFor(facts, concern);
   yield { type: "tier", tier, practitioners };
 
-  // The label says the reply came from the facts, so it goes only on a reply that stood as written.
-  let source = tier === "question" ? topic : null;
+  // The label says the reply came from the facts, so it goes only on a reply
+  // that finished cleanly: not declined, cut short, stopped for any other reason, or failed.
+  let source: string | null = null;
   const declined = `Sorry, I can't help with that here. You can ask the front desk at ${phone}.`;
   const cutShort = `Sorry, my answer was cut short. You can ask the front desk at ${phone}.`;
   try {
@@ -218,14 +219,10 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
         yield { type: "replace", text: "" };
       } else {
         onUsage?.("reply", event.usage);
-        if (event.stopReason === "refusal") {
-          source = null;
-          yield { type: "replace", text: declined };
-        } else if (event.stopReason === "max_tokens") {
-          // A cut-off answer can mislead (half a price list), so it never stands.
-          source = null;
-          yield { type: "replace", text: cutShort };
-        }
+        if (event.stopReason === "end_turn" && tier === "question") source = topic;
+        if (event.stopReason === "refusal") yield { type: "replace", text: declined };
+        // A cut-off answer can mislead (half a price list), so it never stands.
+        else if (event.stopReason === "max_tokens") yield { type: "replace", text: cutShort };
       }
     }
   } catch (error) {
