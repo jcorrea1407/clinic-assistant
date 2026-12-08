@@ -6,7 +6,7 @@ Upland Physio, Chiro & Massage, a made-up clinic, is the first client. It runs o
 
 ## Status
 
-Built: per-client config, a validated fact sheet, the model provider seam, a health endpoint, the chat endpoint, the front-desk handoff and the widget. Not yet built: reading facts from the live Webflow CMS (portfolio #82).
+Built: per-client config, a validated fact sheet read from the client's live Webflow CMS (with a bundled fallback), the model provider seam, a health endpoint, the chat endpoint, the front-desk handoff and the widget.
 
 | Endpoint | What it does |
 |---|---|
@@ -205,6 +205,7 @@ npm run dev       # the API and the widget's test page on http://localhost:3000/
 | `MAIL_LOG_ONLY` | Local only | `1` prints handoff emails to the terminal instead of sending them. Ignored on Vercel. |
 | `MAIL_FROM` | Vercel, optional | The sender, as `Name <address>` on a domain verified in Resend. Defaults to Resend's test sender, `onboarding@resend.dev`. |
 | `HANDOFF_TO_OVERRIDE` | Vercel, optional | Sends every handoff to this address instead of the client's `frontDeskInbox`. For the demo, while the inboxes are placeholders. |
+| `WEBFLOW_TOKEN` | Vercel (Preview and Production) | Upland's Webflow site API token, **CMS: Read-only** and nothing else (Site settings → Apps & integrations → API access). Without it, Upland answers from its bundled fact sheet. A client's config names its own variable (`facts.tokenEnv`), since each Webflow site has its own token. Tests never read it. |
 
 Until a domain is verified in Resend, its test sender only delivers to the address on your Resend account, so set `HANDOFF_TO_OVERRIDE` to that address.
 
@@ -234,9 +235,9 @@ dev/demo.html                 the widget's test page, served by npm run dev only
 src/mail/                     MailTransport interface and the Resend adapter
 clients/index.ts              the list of clients
 clients/<id>/config.ts        one client's config
-clients/<id>/fact-sheet.json  that client's facts (until the Webflow CMS takes over)
+clients/<id>/fact-sheet.json  that client's bundled facts: the fallback for a Webflow client
 src/config/                   config schema and loader
-src/facts/                    fact-sheet schema, FactSource, label helpers
+src/facts/                    fact-sheet schema, the Webflow source, the live cache, label helpers
 src/model/                    ModelProvider interface, the Anthropic and OpenAI adapters
 scripts/check-config.ts       runs in the build
 scripts/build-widget.ts       runs in the build, after the config check
@@ -246,9 +247,15 @@ eval/                         the 40-case test set and model comparison (see eva
 
 **Validated twice.** The build checks every client, and so does each function instance on its first request.
 
-**Fact sheet rules.** Every line is a `public-rule` (an Alberta rule, which must carry a `sourceUrl`) or a `clinic-policy`. Concerns and practitioners must point at each other consistently. A practitioner's `firstVisitPrice` names the clinic fact with their first-visit price (or is `null`, and the row shows only the role, as for Upland's RMTs, whose massage is priced by length rather than first visit); that fact must have `minutes` and must not be site-only. The routing rows print it as "Chiropractor · first visit $130 · 45 min", straight from the fact sheet, never from the model. In the Webflow CMS (#82) these become a Reference field on Practitioners and a number field on Clinic facts. Unknown fields are rejected. The loader strips every `internalNote` before the facts can reach the model.
+**Fact sheet rules.** Every line is a `public-rule` (an Alberta rule, which must carry a `sourceUrl`) or a `clinic-policy`. Concerns and practitioners must point at each other consistently. A practitioner's `firstVisitPrice` names the clinic fact with their first-visit price (or is `null`, and the row shows only the role, as for Upland's RMTs, whose massage is priced by length rather than first visit); that fact must have `minutes` and must not be site-only. The routing rows print it as "Chiropractor · first visit $130 · 45 min", straight from the fact sheet, never from the model. In the Webflow CMS they are the Practitioners' First visit price (a Reference to Clinic facts) and Clinic facts' Minutes. Unknown fields are rejected. The loader strips every `internalNote` before the facts can reach the model.
 
-**FactSource.** `localJsonSource` reads the bundled JSON. A Webflow CMS source will replace it without changing anything downstream.
+**Facts from the Webflow CMS** (portfolio #82). A client with `facts.kind: "webflow"` names its five collections, and `src/facts/webflow.ts` reads their **published** items through the Data API. The assistant says what the live site says; a draft never reaches it. Options arrive as IDs and become their names, references become slugs, empty fields become `null`, and dates keep only the day. Website-only fields (Short label, Panel order, Days, Book label and the like) are ignored. Then the same schema checks the sheet, so nothing downstream knows where it came from.
+
+- **Cached for 5 minutes** per function instance (`src/facts/live.ts`). An edit published in Webflow reaches the assistant within about 5 minutes. Only a fresh instance's first request waits for Webflow; after that an expired copy keeps answering while the reload runs in the background (kept alive with Vercel's `waitUntil`), so a slow CMS never slows a reply. A reload that brings nothing new keeps the same object, and the chat handler rebuilds the system prompt only when the facts change, so prompt caching keeps working.
+- **Never goes dark.** If Webflow can't be reached, or the sheet fails validation (an editor's change broke a rule), the assistant keeps the last good copy. If there's none yet, it answers from `fallback`, the bundled JSON, and logs why. `GET /api/health` reports `"facts": "webflow"` or `"bundled"` for each client, and `"factsLoadFailed": true` when the last reload failed, so a fallback or an out-of-date copy shows up. The bundled copy drifts as the clinic edits, so refresh it from the CMS now and then.
+- **The build never calls Webflow.** It checks the bundled fallback, so a deploy doesn't depend on the CMS, and a CMS edit can't fail a deploy.
+- **Webflow keeps editors inside the rules where it can.** Every field the schema needs is required in Webflow, so the Editor won't save an item without it. The cross-checks Webflow can't express (concerns and practitioners pointing at each other, a first-visit price having minutes) are caught here, and the last good copy stays in use. A link to a draft or archived item is left out with a warning, as the live site leaves it out, so one draft never blocks every other edit.
+- **The eval and `npm run try` use the bundled sheet**, not the CMS, so they test the fallback copy. Refresh it from the CMS before an eval run that should match production.
 
 **ModelProvider.** Two calls, both taking `{ system, messages, note }`: `classify(request, zodSchema)` returns JSON checked against the schema, and `stream(request)` yields text (plus a `restart` if a fallback model takes over partway), then a final `end` event with the stop reason and usage. Only `src/model/anthropic.ts` imports the Anthropic SDK, and only `src/model/openai.ts` imports the OpenAI SDK. The Anthropic adapter:
 

@@ -2,14 +2,26 @@ import type { ClientConfigInput } from "../../src/config/schema.js";
 import factSheet from "./fact-sheet.json" with { type: "json" };
 
 // Upland is a made-up clinic, the concept case study for this product.
-// fact-sheet.json is a copy of the portfolio's docs/case-study-2/fact-sheet.json:
-// keep the two identical and change them together. #82 replaces it with the live
-// Webflow CMS.
+// Its facts come from the Webflow CMS (portfolio #82). fact-sheet.json is the
+// fallback, a copy of the portfolio's docs/case-study-2/fact-sheet.json: keep the
+// two identical, and refresh them from the CMS when it changes.
 
 export default {
   id: "upland",
   name: "Upland Physio, Chiro & Massage",
-  facts: { kind: "local-json", data: factSheet },
+  facts: {
+    kind: "webflow",
+    // Upland's collections on its Webflow site (portfolio docs/case-study-2).
+    collections: {
+      clinicFacts: "6b131bd2f89c435ee993019f",
+      concerns: "6b1316c344965f56351a3645",
+      practitioners: "6b131a0cb71d9dd85bfa261a",
+      faq: "6b131bd3c472d1ff80f464dd",
+      redFlagTriggers: "6b131bd5cb4a184c4fbac1cf",
+    },
+    tokenEnv: "WEBFLOW_TOKEN",
+    fallback: factSheet,
+  },
   // Placeholder until the demo inbox exists (portfolio #83).
   frontDeskInbox: "frontdesk@upland.example",
   widget: {

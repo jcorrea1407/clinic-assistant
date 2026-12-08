@@ -29,11 +29,14 @@ async function runtimeFor(
   id: string,
   makeProvider: typeof providerFor,
 ): Promise<Runtime | undefined> {
-  const cached = runtimes.get(id);
-  if (cached) return cached;
   const client = (await getClients()).find((c) => c.config.id === id);
   if (!client) return undefined;
-  const runtime = { client, provider: makeProvider(client.config.model), systemPrompt: buildSystemPrompt(client.facts) };
+  const cached = runtimes.get(id);
+  // The facts object only changes when the CMS sends a new sheet, so the
+  // prompt is rebuilt then and otherwise stays byte-for-byte the same.
+  if (cached?.client.facts === client.facts) return cached;
+  const provider = cached?.provider ?? makeProvider(client.config.model);
+  const runtime = { client, provider, systemPrompt: buildSystemPrompt(client.facts) };
   runtimes.set(id, runtime);
   return runtime;
 }
@@ -54,7 +57,7 @@ function sse(events: AsyncIterable<ChatEvent>): ReadableStream<Uint8Array> {
 }
 
 export function createChatHandler(makeProvider: typeof providerFor = providerFor) {
-  // Built once per function instance and reused, so the prompt bytes stay identical.
+  // Reused across requests while the facts stay the same, so the prompt bytes stay identical.
   const runtimes = new Map<string, Runtime>();
 
   return {

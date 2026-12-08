@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import health from "../api/health.js";
 
 describe("GET /api/health", () => {
-  it("reports each client's id and model", async () => {
+  it("reports each client's id, model and where its facts come from", async () => {
     const response = await health.fetch(new Request("https://example.test/api/health"));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
-      clients: [{ id: "upland", model: "gpt-6.2-sol" }],
+      clients: [{ id: "upland", model: "gpt-6.2-sol", facts: "bundled", factsLoadFailed: false }],
     });
   });
 

@@ -1,8 +1,21 @@
 import { z } from "zod";
+import { WebflowCollections } from "../facts/webflow.js";
 
 const FactsSource = z.discriminatedUnion("kind", [
   // The sheet is imported into the client's config.ts, so it ships with the deploy.
   z.strictObject({ kind: z.literal("local-json"), data: z.unknown() }),
+  // The client's Webflow CMS, read through the Data API (portfolio #82).
+  z.strictObject({
+    kind: z.literal("webflow"),
+    collections: WebflowCollections,
+    /** The environment variable holding the site's read-only CMS token. */
+    tokenEnv: z.string().regex(/^[A-Z][A-Z0-9_]*$/, "Use an environment variable name like WEBFLOW_TOKEN"),
+    /**
+     * A bundled copy of the sheet, used until the CMS first loads and whenever
+     * it can't be read or fails validation. It drifts from the CMS over time.
+     */
+    fallback: z.unknown(),
+  }),
 ]);
 
 const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
