@@ -164,6 +164,26 @@ describe("site-only clinic facts", () => {
     }
   });
 
+  it("rejects a first-visit price that isn't a visible clinic fact with minutes", () => {
+    const cases: [string, (s: ReturnType<typeof sheet>) => void][] = [
+      ["no-such-fact", () => {}],
+      ["phone", () => {}],
+      ["price-chiro-first", (s) => (s.collections.clinicFacts.find((f) => f.slug === "price-chiro-first")!.category = "site")],
+    ];
+    for (const [slug, change] of cases) {
+      const s = sheet();
+      change(s);
+      s.collections.practitioners[0]!.firstVisitPrice = slug;
+      expect(() => parseFactSheet(s)).toThrow(`points at "${slug}", which must be a clinic fact with minutes`);
+    }
+  });
+
+  it("allows a practitioner without a first-visit price", () => {
+    const s = sheet();
+    (s.collections.practitioners[0] as { firstVisitPrice: string | null }).firstVisitPrice = null;
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
   it("accepts names at the limit", () => {
     const s = sheet();
     s.collections.clinicFacts.find((f) => f.slug === "short-name")!.value = "A".repeat(14);

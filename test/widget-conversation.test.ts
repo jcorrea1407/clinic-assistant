@@ -9,6 +9,7 @@ const priya = {
   name: "Dr. Priya Nair",
   title: "Chiropractor",
   bookingUrl: "/book?with=priya-nair",
+  firstVisit: { price: "$130", minutes: 45 },
 };
 const daniel = { ...priya, slug: "daniel-reyes", label: "Daniel Reyes, physiotherapist", name: "Daniel Reyes" };
 

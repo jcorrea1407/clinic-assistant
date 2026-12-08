@@ -23,6 +23,8 @@ const ClinicFact = z.strictObject({
   slug,
   category: slug,
   value: text,
+  /** How long the visit a price is for. Null for anything that isn't a visit price. */
+  minutes: z.number().int().positive().nullable(),
   ...sourced,
   reviewBy,
   internalNote,
@@ -68,6 +70,8 @@ const Practitioner = z.strictObject({
   concerns: z.array(slug).min(1),
   languages: text,
   bookingUrl: z.string().refine(isSiteHref, 'Use an on-site path starting with "/" or an https URL'),
+  /** The clinic fact with this practitioner's first-visit price, shown on Book rows. */
+  firstVisitPrice: slug.nullable(),
   portraitAlt: text,
   kind,
   internalNote,
@@ -252,6 +256,19 @@ export const FactSheetSchema = z
           });
         }
       });
+
+      // The Book row prints the price and its minutes, so the fact must have both
+      // and must reach the assistant.
+      const priceSlug = practitioner.firstVisitPrice;
+      if (priceSlug === null) return;
+      const price = collections.clinicFacts.find((f) => f.slug === priceSlug);
+      if (!price || price.category === SITE_ONLY || price.minutes === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["collections", "practitioners", i, "firstVisitPrice"],
+          message: `"${practitioner.slug}" points at "${priceSlug}", which must be a clinic fact with minutes, outside the "${SITE_ONLY}" category`,
+        });
+      }
     });
   });
 

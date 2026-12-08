@@ -60,6 +60,7 @@ describe("a concern", () => {
             name: "Dr. Priya Nair",
             title: "Chiropractor",
             bookingUrl: "/book?with=priya-nair",
+            firstVisit: { price: "$130", minutes: 45 },
           },
           {
             slug: "daniel-reyes",
@@ -67,6 +68,7 @@ describe("a concern", () => {
             name: "Daniel Reyes",
             title: "Physiotherapist",
             bookingUrl: "/book?with=daniel-reyes",
+            firstVisit: { price: "$140", minutes: 60 },
           },
         ],
       },

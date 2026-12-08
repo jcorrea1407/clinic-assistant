@@ -30,7 +30,7 @@ Limits: 1–20 messages, each up to 2,000 characters, and the last one must be f
 
 | Event | Meaning |
 |---|---|
-| `{ "type": "tier", "tier", "practitioners" }` | Always first, unless there's an error. `practitioners` is `[{ slug, label, name, title, bookingUrl }]`, where `label` is "Dr. Priya Nair, chiropractor", `name` is "Dr. Priya Nair" and `title` is "Chiropractor"; the widget renders them as booking buttons. |
+| `{ "type": "tier", "tier", "practitioners" }` | Always first, unless there's an error. `practitioners` is `[{ slug, label, name, title, bookingUrl, firstVisit }]`, where `label` is "Dr. Priya Nair, chiropractor", `name` is "Dr. Priya Nair", `title` is "Chiropractor" and `firstVisit` is `{ price: "$130", minutes: 45 }` (or `null` when the fact sheet gives no price); the widget renders them as booking buttons. |
 | `{ "type": "text", "text" }` | A piece of the reply. Append it. |
 | `{ "type": "replace", "text" }` | Throw away the text so far this turn and show this instead. Sent when the reply is declined or cut off (a fixed message), or with `""` when a fallback model takes over partway, in which case its `text` events follow. |
 | `{ "type": "error", "text" }` | A fixed message to show instead of a reply, replacing any text so far: the turn failed. The widget drops that turn's Book buttons and leaves it out of the history it sends. |
@@ -166,7 +166,7 @@ It adds a launcher button ("Ask a question", bottom right) and renders everythin
 
 **What it shows.**
 - The intro and up to four suggested questions, then the conversation. Replies stream in.
-- After a routing reply, a row per practitioner with a Book button (`bookingUrl`), and "Not sure which? Ask the front desk".
+- After a routing reply, a row per practitioner (name, then role, first-visit price and minutes) with a Book button (`bookingUrl`), and "Not sure which? Ask the front desk".
 - A red flag shows the fixed message on a dark panel with call links (`emergency` in the config), and the message box locks until "Start a new chat".
 - **Ask the front desk** opens the handoff form: the question (prefilled with the visitor's last message), name, email or phone, an optional preferred time, the consent box, and Send, which stays disabled until the box is ticked. If the last routing named exactly one practitioner, the handoff is tagged with them.
 - If a request fails, the fixed failure text (call 911 if it may be an emergency, otherwise the front desk's number).
@@ -245,7 +245,7 @@ eval/                         the 40-case test set and model comparison (see eva
 
 **Validated twice.** The build checks every client, and so does each function instance on its first request.
 
-**Fact sheet rules.** Every line is a `public-rule` (an Alberta rule, which must carry a `sourceUrl`) or a `clinic-policy`. Concerns and practitioners must point at each other consistently. Unknown fields are rejected. The loader strips every `internalNote` before the facts can reach the model.
+**Fact sheet rules.** Every line is a `public-rule` (an Alberta rule, which must carry a `sourceUrl`) or a `clinic-policy`. Concerns and practitioners must point at each other consistently. A practitioner's `firstVisitPrice` names the clinic fact with their first-visit price (or is `null`); that fact must have `minutes` and must not be site-only. The routing rows print it as "Chiropractor · first visit $130 · 45 min", straight from the fact sheet, never from the model. In the Webflow CMS (#82) these become a Reference field on Practitioners and a number field on Clinic facts. Unknown fields are rejected. The loader strips every `internalNote` before the facts can reach the model.
 
 **FactSource.** `localJsonSource` reads the bundled JSON. A Webflow CMS source will replace it without changing anything downstream.
 

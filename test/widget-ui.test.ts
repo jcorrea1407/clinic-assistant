@@ -59,7 +59,7 @@ describe("the widget", () => {
   });
 
   it("shows booking rows after a routing reply and announces it once", async () => {
-    const priya = { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", name: "Dr. Priya Nair", title: "Chiropractor", bookingUrl: "/book?with=priya-nair" };
+    const priya = { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", name: "Dr. Priya Nair", title: "Chiropractor", bookingUrl: "/book?with=priya-nair", firstVisit: { price: "$130", minutes: 45 } };
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       sse([
         { type: "tier", tier: "concern", practitioners: [priya] },
@@ -73,6 +73,7 @@ describe("the widget", () => {
     const book = $<HTMLAnchorElement>(".book");
     expect(book.getAttribute("href")).toBe("/book?with=priya-nair");
     expect(book.getAttribute("aria-label")).toBe("Book with Dr. Priya Nair");
+    expect($(".practitioner .role").textContent).toBe("Chiropractor · first visit $130 · 45 min");
     expect($("[role=status]").textContent).toBe(
       "Dr. Priya Nair treats jaw pain. Booking options: Dr. Priya Nair, chiropractor.",
     );

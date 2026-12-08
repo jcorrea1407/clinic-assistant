@@ -20,6 +20,8 @@ export interface PractitionerLink {
   /** e.g. "Chiropractor" */
   title: string;
   bookingUrl: string;
+  /** e.g. { price: "$130", minutes: 45 }. Null when the fact sheet gives no first-visit price. */
+  firstVisit: { price: string; minutes: number } | null;
 }
 
 export type ChatEvent =
@@ -85,6 +87,12 @@ Answer with only this JSON object, no code fence and no other text:
 {"tier": "red-flag" | "advice-request" | "concern" | "question", "concern": "<slug>" | null}`;
 }
 
+/** The schema guarantees the fact exists and has minutes. */
+function firstVisit(facts: PublicFactSheet, priceSlug: string | null): PractitionerLink["firstVisit"] {
+  const fact = facts.collections.clinicFacts.find((f) => f.slug === priceSlug);
+  return fact?.minutes ? { price: fact.value, minutes: fact.minutes } : null;
+}
+
 export function practitionersFor(facts: PublicFactSheet, concernSlug: string | null): PractitionerLink[] {
   if (!concernSlug) return [];
   const concern = facts.collections.concerns.find((c) => c.slug === concernSlug);
@@ -98,6 +106,7 @@ export function practitionersFor(facts: PublicFactSheet, concernSlug: string | n
       name: practitionerName(p),
       title: p.displayTitle,
       bookingUrl: p.bookingUrl,
+      firstVisit: firstVisit(facts, p.firstVisitPrice),
     };
     return [link];
   });
