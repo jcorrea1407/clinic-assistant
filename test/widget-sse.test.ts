@@ -63,4 +63,16 @@ describe("readEvents", () => {
     const body = stream([": comment\n\n", "data: not json\n\n", 'data: {"type":"other"}\n\n', 'data: {"type":"text"}\n\n']);
     expect(await all(body)).toEqual([]);
   });
+
+  it("reads a done event's topic, accepts a null one and skips one that isn't text", async () => {
+    const body = stream([
+      'data: {"type":"done","ended":false,"topic":"billing"}\n\n',
+      'data: {"type":"done","ended":false,"topic":null}\n\n',
+      'data: {"type":"done","ended":false,"topic":3}\n\n',
+    ]);
+    expect(await all(body)).toEqual([
+      { type: "done", ended: false, topic: "billing" },
+      { type: "done", ended: false, topic: null },
+    ]);
+  });
 });

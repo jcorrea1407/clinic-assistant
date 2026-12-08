@@ -34,11 +34,11 @@ Limits: 1–20 messages, each up to 2,000 characters, and the last one must be f
 | `{ "type": "text", "text" }` | A piece of the reply. Append it. |
 | `{ "type": "replace", "text" }` | Throw away the text so far this turn and show this instead. Sent when the reply is declined or cut off (a fixed message), or with `""` when a fallback model takes over partway, in which case its `text` events follow. |
 | `{ "type": "error", "text" }` | A fixed message to show instead of a reply, replacing any text so far: the turn failed. The widget drops that turn's Book buttons and leaves it out of the history it sends. |
-| `{ "type": "done", "ended" }` | Always last. `ended: true` means the conversation is over: stop taking input. |
+| `{ "type": "done", "ended", "topic"? }` | Always last. `ended: true` means the conversation is over: stop taking input. `topic` (e.g. `"billing"`) is the fact-sheet category that answered a question; it's sent only when the classifier named one and the reply stood as written (not declined, cut short or failed). The widget shows it as the source label. |
 
 ### The three tiers
 
-Each turn takes two model calls. The first **classifies** the visitor's latest message as JSON: a `tier` and, if one fits, the `concern` slug from the fact sheet. Code checks it against a Zod schema built from the fact sheet. Code then decides what happens next:
+Each turn takes two model calls. The first **classifies** the visitor's latest message as JSON: a `tier`, the `concern` slug from the fact sheet if one fits, and, for a question the fact sheet answers, the `topic`: the category of the clinic fact or FAQ that holds the answer (null otherwise; an unknown category becomes null too). Code checks it against a Zod schema built from the fact sheet. Code then decides what happens next:
 
 | Tier | What the visitor gets |
 |---|---|
@@ -166,6 +166,7 @@ It adds a launcher button ("Ask a question", bottom right) and renders everythin
 
 **What it shows.**
 - The intro and up to four suggested questions, then the conversation. Replies stream in.
+- Under a fact answer with a `topic`, a source label in capitals: "From Upland's facts · Billing" (`widget.sourceLabel`, then the category's name). The topic comes from the classifier reading the question, so it says which part of the facts the question was about; it isn't a citation of the reply.
 - After a routing reply, a row per practitioner (name, then role, first-visit price and minutes) with a Book button (`bookingUrl`), and "Not sure which? Ask the front desk".
 - A red flag shows the fixed message on a dark panel with call links (`emergency` in the config), and the message box locks until "Start a new chat".
 - **Ask the front desk** opens the handoff form: the question (prefilled with the visitor's last message), name, email or phone, an optional preferred time, the consent box, and Send, which stays disabled until the box is ticked. If the last routing named exactly one practitioner, the handoff is tagged with them.
@@ -175,7 +176,7 @@ It adds a launcher button ("Ask a question", bottom right) and renders everythin
 
 **Motion.** Transform and opacity only. The sheet rises (500 ms, drawer curve) and the scrim fades; the desktop panel fades and rises 8px (200 ms). Messages fade in and rise 8px, and Book rows follow 60 ms apart. The red flag appears at once. With reduced motion, everything is a plain fade and nothing pulses.
 
-**Settings** live in the client's config under `widget`: the title, intro, suggestions, placeholder, launcher label and whether to show the launcher, the emergency call rows, the concept-site notes, the allowed origins and the theme (colours, fonts, display weight, radius), which mirrors the site's Brand variables. The handoff wording comes from `src/handoff/copy.ts`, the same copy the server uses.
+**Settings** live in the client's config under `widget`: the title, intro, suggestions, placeholder, launcher label and whether to show the launcher, the source label's opening words, the emergency call rows, the concept-site notes, the allowed origins and the theme (colours, fonts, display weight, radius), which mirrors the site's Brand variables. The handoff wording comes from `src/handoff/copy.ts`, the same copy the server uses.
 
 **CORS.** Each client lists the sites allowed to call the API from a browser in `widget.allowedOrigins`. A preflight from any configured origin passes; the real request must come from an origin of the client it names, or it gets a `403`. Same-origin requests (the test page) and requests without an `Origin` header (curl, the eval) pass. This keeps other sites' pages from using the API; it isn't access control, since anything outside a browser can send any `Origin`.
 

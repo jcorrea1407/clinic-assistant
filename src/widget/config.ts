@@ -16,6 +16,7 @@ export function widgetConfig({ config, facts }: LoadedClient): WidgetConfig {
     suggestions: widget.suggestions,
     placeholder: widget.placeholder,
     launcherLabel: widget.launcherLabel,
+    sourceLabel: widget.sourceLabel,
     launcher: widget.launcher,
     // The fact sheet schema guarantees a phone number.
     errorText: failureText(clinicFact(facts, "phone") ?? ""),

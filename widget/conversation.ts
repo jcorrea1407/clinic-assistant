@@ -21,6 +21,8 @@ export interface AssistantItem {
   pending: boolean;
   /** The turn failed; `text` is the fixed failure message. Left out of the history sent back. */
   failed: boolean;
+  /** The fact-sheet category that answered it, for the source label. */
+  topic: string | null;
 }
 
 export type Item = VisitorItem | AssistantItem;
@@ -70,6 +72,7 @@ export class Conversation {
       practitioners: [],
       pending: true,
       failed: false,
+      topic: null,
     };
     this.items.push(reply);
     return { reply, messages: this.history() };
@@ -95,6 +98,7 @@ export class Conversation {
         break;
       case "done":
         reply.pending = false;
+        reply.topic = event.topic ?? null;
         if (event.ended) this.ended = true;
         break;
     }
@@ -156,6 +160,14 @@ export class Conversation {
     return trimmed;
   }
 }
+
+/** "billing" → "Billing", "first-visit" → "First visit", "wcb" → "WCB". */
+export function topicName(slug: string): string {
+  if (ACRONYMS.has(slug)) return slug.toUpperCase();
+  const words = slug.replace(/-/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+const ACRONYMS = new Set(["wcb"]);
 
 /**
  * Splits a reply into paragraphs and bullet lists, so a model's "- " list

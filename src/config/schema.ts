@@ -83,6 +83,8 @@ const Widget = z.strictObject({
   suggestions: z.array(line(80)).max(4),
   placeholder: line(60),
   launcherLabel: line(30),
+  /** Starts the label under a fact answer, e.g. "From Upland's facts" (then " · Billing"). */
+  sourceLabel: line(40),
   /** Show the widget's own launcher button. Off once the site has its own Ask button everywhere. */
   launcher: z.boolean(),
   /** The call rows under the fixed red-flag message. The message itself comes from the fact sheet. */

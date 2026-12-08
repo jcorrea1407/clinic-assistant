@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import uplandSheet from "../clients/upland/fact-sheet.json" with { type: "json" };
-import { classificationSchema, runTurn, type ChatEvent } from "../src/chat/turn.js";
+import { classificationSchema, classifyNote, runTurn, type ChatEvent } from "../src/chat/turn.js";
 import { parseFactSheet } from "../src/facts/source.js";
 import type { ChatMessage, ModelProvider } from "../src/model/provider.js";
 import { buildSystemPrompt } from "../src/prompt/system.js";
@@ -211,10 +211,41 @@ describe("failures", () => {
   });
 });
 
+describe("the source topic", () => {
+  it("is sent with done when a question's reply finishes", async () => {
+    const { provider } = fakeProvider({ classify: classified("question", null, "billing"), reply: ["Yes."] });
+    expect((await turn(provider)).at(-1)).toEqual({ type: "done", ended: false, topic: "billing" });
+  });
+
+  it("isn't sent when the fact sheet doesn't answer the question", async () => {
+    const { provider } = fakeProvider({ classify: classified("question", null, null) });
+    expect((await turn(provider)).at(-1)).toEqual({ type: "done", ended: false });
+  });
+
+  it("isn't sent for a concern, even if the model names one", async () => {
+    const { provider } = fakeProvider({ classify: classified("concern", "back-and-neck", "prices") });
+    expect((await turn(provider)).at(-1)).toEqual({ type: "done", ended: false });
+  });
+
+  it("isn't sent when the reply is declined, cut short or stopped for another reason", async () => {
+    for (const stopReason of ["refusal", "max_tokens", "other"] as const) {
+      const { provider } = fakeProvider({ classify: classified("question", null, "billing"), reply: ["Partial"], stopReason });
+      expect((await turn(provider)).at(-1)).toEqual({ type: "done", ended: false });
+    }
+  });
+
+  it("is asked for in the classify note, with the visible categories only", () => {
+    const note = classifyNote(facts);
+    expect(note).toContain('"topic": "<category>" | null');
+    expect(note).toMatch(/The categories: .*billing.*wcb/);
+    expect(note).not.toMatch(/The categories: .*site/);
+  });
+});
+
 describe("the classification schema", () => {
   it("keeps a concern slug from the fact sheet", () => {
     const schema = classificationSchema(facts);
-    expect(schema.safeParse({ tier: "concern", concern: "back-and-neck" }).data).toEqual({ tier: "concern", concern: "back-and-neck" });
+    expect(schema.safeParse({ tier: "concern", concern: "back-and-neck" }).data).toEqual({ tier: "concern", concern: "back-and-neck", topic: null });
   });
 
   it.each([
@@ -222,7 +253,16 @@ describe("the classification schema", () => {
     ["no concern key", { tier: "red-flag" }],
     ["the note's placeholder", { tier: "red-flag", concern: "<slug>" }],
   ])("keeps a red flag when the concern is %s, and drops the concern", (_name, output) => {
-    expect(classificationSchema(facts).parse(output)).toEqual({ tier: "red-flag", concern: null });
+    expect(classificationSchema(facts).parse(output)).toEqual({ tier: "red-flag", concern: null, topic: null });
+  });
+
+  it("keeps a known topic and drops an unknown or site-only one", () => {
+    const schema = classificationSchema(facts);
+    expect(schema.parse({ tier: "question", concern: null, topic: "billing" }).topic).toBe("billing");
+    expect(schema.parse({ tier: "question", concern: null, topic: "wcb" }).topic).toBe("wcb");
+    for (const bad of ["insurance", "site", "<category>"]) {
+      expect(schema.parse({ tier: "question", concern: null, topic: bad }).topic).toBeNull();
+    }
   });
 
   it("still rejects an unknown tier", () => {

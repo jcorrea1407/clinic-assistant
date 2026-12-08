@@ -8,14 +8,14 @@ export function fakeProvider(script: {
   classify?: ClassifyResult<unknown> | (() => never) | (ClassifyResult<unknown> | (() => never))[];
   /** Text pieces, or a restart where a fallback model takes over. */
   reply?: (string | { type: "restart" })[];
-  stopReason?: "end_turn" | "refusal" | "max_tokens";
+  stopReason?: "end_turn" | "refusal" | "max_tokens" | "other";
 }) {
   const calls = { classify: [] as ModelRequest[], stream: [] as ModelRequest[] };
   const provider: ModelProvider = {
     async classify<T>(request: ModelRequest) {
       calls.classify.push(request);
       const scripted = Array.isArray(script.classify) ? script.classify[calls.classify.length - 1] : script.classify;
-      const result = scripted ?? { ok: true, value: { tier: "question", concern: null }, usage };
+      const result = scripted ?? { ok: true, value: { tier: "question", concern: null, topic: null }, usage };
       if (typeof result === "function") result();
       return result as ClassifyResult<T>;
     },
@@ -28,8 +28,8 @@ export function fakeProvider(script: {
   return { provider, calls };
 }
 
-export const classified = (tier: string, concern: string | null = null): ClassifyResult<unknown> => ({
+export const classified = (tier: string, concern: string | null = null, topic: string | null = null): ClassifyResult<unknown> => ({
   ok: true,
-  value: { tier, concern },
+  value: { tier, concern, topic },
   usage,
 });

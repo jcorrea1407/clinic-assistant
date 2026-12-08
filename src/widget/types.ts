@@ -16,6 +16,8 @@ export interface WidgetConfig {
   suggestions: string[];
   placeholder: string;
   launcherLabel: string;
+  /** e.g. "From Upland's facts"; the widget adds " · <topic>" under a fact answer. */
+  sourceLabel: string;
   launcher: boolean;
   /** Shown when a request fails before the server could answer. */
   errorText: string;
