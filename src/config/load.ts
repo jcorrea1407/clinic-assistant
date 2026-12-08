@@ -11,6 +11,8 @@ export interface LoadedClient {
   facts: PublicFactSheet;
   /** "bundled" for a Webflow client means the CMS couldn't be used and the fallback copy is answering. */
   factsFrom: FactsFrom;
+  /** The last CMS load failed, so the facts may be out of date. */
+  factsLoadFailed: boolean;
 }
 
 export class ConfigError extends Error {
@@ -46,7 +48,7 @@ export async function loadClient(raw: unknown, index = 0): Promise<LoadedClient>
   }
   try {
     const facts = parseFactSheet(bundledSheet(parsed.data));
-    return { config: parsed.data, facts, factsFrom: "bundled" };
+    return { config: parsed.data, facts, factsFrom: "bundled", factsLoadFailed: false };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new ConfigError(`Fact sheet for ${label} is invalid:\n${detail}`, { cause: error });
@@ -81,7 +83,20 @@ export function liveFactsFor({ config, facts }: LoadedClient, env: Env = process
       console.warn(`${config.facts.tokenEnv} isn't set, so ${config.id} answers from its bundled fact sheet.`);
     }
   }
-  return liveFacts({ source, bundled: facts, ttlMs: CMS_TTL_MS, label: config.id });
+  return liveFacts({ source, bundled: facts, ttlMs: CMS_TTL_MS, label: config.id, waitUntil: vercelWaitUntil });
+}
+
+/**
+ * Vercel's waitUntil, which keeps a background reload alive after the response
+ * is sent. It's read from the request context Vercel puts on globalThis (as its
+ * @vercel/functions package does); outside Vercel it's absent and the reload
+ * simply runs on.
+ */
+function vercelWaitUntil(promise: Promise<unknown>): void {
+  const context = (globalThis as Record<symbol, unknown>)[Symbol.for("@vercel/request-context")] as
+    | { get?: () => { waitUntil?: (p: Promise<unknown>) => void } | undefined }
+    | undefined;
+  context?.get?.()?.waitUntil?.(promise);
 }
 
 let cached: Promise<{ config: ClientConfig; live: LiveFacts }[]> | undefined;
@@ -89,7 +104,8 @@ let cached: Promise<{ config: ClientConfig; live: LiveFacts }[]> | undefined;
 /**
  * The clients for this function instance, each with its current facts. The
  * configs are validated once (the build already did); a Webflow client's facts
- * are reloaded from the CMS at most every CMS_TTL_MS.
+ * are reloaded from the CMS at most every CMS_TTL_MS. Only a fresh instance's
+ * first request waits for Webflow; later reloads run in the background.
  */
 export async function getClients(): Promise<LoadedClient[]> {
   cached ??= loadAllClients()
@@ -101,8 +117,8 @@ export async function getClients(): Promise<LoadedClient[]> {
   const clients = await cached;
   return Promise.all(
     clients.map(async ({ config, live }) => {
-      const { facts, from } = await live.current();
-      return { config, facts, factsFrom: from };
+      const { facts, from, lastLoadFailed } = await live.current();
+      return { config, facts, factsFrom: from, factsLoadFailed: lastLoadFailed };
     }),
   );
 }

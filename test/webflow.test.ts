@@ -48,11 +48,35 @@ describe("Webflow fact source", () => {
     expect(facts.collections.concerns.map((c) => c.slug)).toEqual(uplandSheet.collections.concerns.map((c) => c.slug));
   });
 
-  it("rejects a reference to an item that isn't published", async () => {
+  it("orders by Number as a person reads it: 9 before 10", async () => {
+    const webflow = fakeWebflow();
+    webflow.items.concerns.forEach((c, i) => (c.fieldData.number = String(i + 9)));
+    webflow.items.concerns.reverse();
+    const facts = await source(webflow).load();
+    expect(facts.collections.concerns.map((c) => c.slug)).toEqual(uplandSheet.collections.concerns.map((c) => c.slug));
+  });
+
+  it("leaves out a link to an item that isn't published, and warns, instead of failing the sheet", async () => {
+    const webflow = fakeWebflow();
+    const concern = webflow.items.concerns[0]!;
+    const whoTreats = concern.fieldData["who-treats"] as string[];
+    const kept = [...whoTreats];
+    whoTreats.push("draft-practitioner-id");
+    const warnings: string[] = [];
+    const facts = await webflowSource({ collections, token: "t", clinic, fetch: webflow.fetch, warn: (m) => warnings.push(m) }).load();
+    const line = facts.collections.concerns.find((c) => c.slug === concern.fieldData.slug)!;
+    expect(line.whoTreats).toHaveLength(kept.length);
+    expect(warnings.join("\n")).toContain(`concerns ${String(concern.fieldData.slug)} → who-treats → draft-practitioner-id`);
+  });
+
+  it("treats a single link to an unpublished item as empty", async () => {
     const webflow = fakeWebflow();
     const maya = webflow.items.practitioners.find((i) => i.fieldData.slug === "maya-okafor")!;
     maya.fieldData["first-visit-price"] = itemId("clinicFacts", "not-published");
-    await expect(source(webflow).load()).rejects.toThrow(/maya-okafor.*clinicFacts:not-published/);
+    const warnings: string[] = [];
+    const facts = await webflowSource({ collections, token: "t", clinic, fetch: webflow.fetch, warn: (m) => warnings.push(m) }).load();
+    expect(facts.collections.practitioners.find((p) => p.slug === "maya-okafor")!.firstVisitPrice).toBeNull();
+    expect(warnings).toHaveLength(1);
   });
 
   it("rejects a sheet that fails the schema, like a practitioner without Languages", async () => {

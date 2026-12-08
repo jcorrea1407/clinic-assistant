@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import upland from "../clients/upland/config.js";
 import { ConfigError, loadAllClients, loadClient } from "../src/config/load.js";
 
@@ -67,8 +67,15 @@ describe("client config", () => {
   });
 
   it("checks a Webflow client's bundled fallback sheet, without calling Webflow", async () => {
-    const facts = { ...structuredClone(upland.facts), fallback: { meta: { clinic: "X" }, collections: {} } };
-    await expect(loadClient(config({ facts }))).rejects.toThrow("Fact sheet for upland is invalid");
+    const fetch = vi.spyOn(globalThis, "fetch");
+    try {
+      await expect(loadClient(config())).resolves.toMatchObject({ factsFrom: "bundled" });
+      const facts = { ...structuredClone(upland.facts), fallback: { meta: { clinic: "X" }, collections: {} } };
+      await expect(loadClient(config({ facts }))).rejects.toThrow("Fact sheet for upland is invalid");
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it("rejects two clients with the same id", async () => {

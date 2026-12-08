@@ -117,16 +117,27 @@ export interface WebflowSourceOptions {
   /** The clinic's name, which the bundled sheet keeps in `meta`. */
   clinic: string;
   fetch?: typeof fetch;
+  /** Told about links to items that aren't published, which are left out. */
+  warn?: (message: string) => void;
 }
 
-export function webflowSource({ collections, token, clinic, fetch = globalThis.fetch }: WebflowSourceOptions): FactSource {
+export function webflowSource({
+  collections,
+  token,
+  clinic,
+  fetch = globalThis.fetch,
+  warn = console.warn,
+}: WebflowSourceOptions): FactSource {
   async function get<T>(path: string, shape: z.ZodType<T>): Promise<T> {
     const response = await fetch(`${API}${path}`, {
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    // The status only: an error body could echo the request.
-    if (!response.ok) throw new FactSheetError(`Webflow answered ${response.status} for ${path}`);
+    if (!response.ok) {
+      // Unread, so the connection is freed. The status only: an error body could echo the request.
+      await response.body?.cancel().catch(() => {});
+      throw new FactSheetError(`Webflow answered ${response.status} for ${path}`);
+    }
     const parsed = shape.safeParse(await response.json());
     if (!parsed.success) throw new FactSheetError(`Webflow sent an unexpected shape for ${path}`);
     return parsed.data;
@@ -161,10 +172,18 @@ export function webflowSource({ collections, token, clinic, fetch = globalThis.f
       }
 
       const sheet: Record<string, unknown[]> = {};
+      const unpublished: string[] = [];
       for (const { part, fields, items } of read) {
         const order = ORDER_BY[part];
         const sorted = order ? [...items].sort((a, b) => compare(a.fieldData[order], b.fieldData[order])) : items;
-        sheet[part] = sorted.map((item) => toLine(item, FIELDS[part], fields, slugOf));
+        sheet[part] = sorted.map((item) =>
+          toLine(item, FIELDS[part], fields, slugOf, (webflowSlug, id) =>
+            unpublished.push(`${part} ${String(item.fieldData.slug)} → ${webflowSlug} → ${String(id)}`),
+          ),
+        );
+      }
+      if (unpublished.length > 0) {
+        warn(`Left out links to items that aren't published (draft or archived):\n${unpublished.join("\n")}`);
       }
 
       return parseFactSheet({ meta: { clinic }, collections: sheet });
@@ -172,16 +191,19 @@ export function webflowSource({ collections, token, clinic, fetch = globalThis.f
   };
 }
 
+type Unresolved = (webflowSlug: string, id: unknown) => void;
+
 function toLine(
   item: Item,
   mapping: Record<string, string>,
   fields: Field[],
   slugOf: Map<string, string>,
+  unresolved: Unresolved,
 ): Record<string, unknown> {
   const line: Record<string, unknown> = {};
   for (const [key, webflowSlug] of Object.entries(mapping)) {
     const field = fields.find((f) => f.slug === webflowSlug);
-    line[key] = convert(item.fieldData[webflowSlug], field, slugOf);
+    line[key] = convert(item.fieldData[webflowSlug], field, slugOf, (id) => unresolved(webflowSlug, id));
   }
   return line;
 }
@@ -189,20 +211,31 @@ function toLine(
 /**
  * One Webflow value as the fact sheet stores it. Empty becomes null, an option
  * becomes its name, a reference becomes the item's slug and a date-time keeps
- * only its date. An ID that matches no published item stays as it is, so the
- * schema's cross-checks name it.
+ * only its date. A link to an item that isn't published is left out, as the
+ * live site leaves it out, so one draft never stops every other edit loading.
+ * If the link was required, the schema then names the line.
  */
-function convert(value: unknown, field: Field | undefined, slugOf: Map<string, string>): unknown {
+function convert(
+  value: unknown,
+  field: Field | undefined,
+  slugOf: Map<string, string>,
+  unresolved: (id: unknown) => void,
+): unknown {
   const type = field?.type;
+  const slug = (id: unknown) => {
+    const found = typeof id === "string" ? slugOf.get(id) : undefined;
+    if (found === undefined) unresolved(id);
+    return found;
+  };
   if (type === "MultiReference") {
-    return Array.isArray(value) ? value.map((id) => slugOf.get(id) ?? id) : [];
+    return Array.isArray(value) ? value.map(slug).filter((s) => s !== undefined) : [];
   }
   if (value === undefined || value === null || value === "") return null;
   switch (type) {
     case "Option":
       return field?.validations?.options?.find((o) => o.id === value)?.name ?? value;
     case "Reference":
-      return typeof value === "string" ? (slugOf.get(value) ?? value) : value;
+      return slug(value) ?? null;
     case "DateTime":
       return typeof value === "string" ? value.slice(0, 10) : value;
     default:
@@ -210,9 +243,9 @@ function convert(value: unknown, field: Field | undefined, slugOf: Map<string, s
   }
 }
 
-/** Missing values sort last. */
+/** Missing values sort last; "9" sorts before "10". */
 function compare(a: unknown, b: unknown): number {
   if (a == null) return b == null ? 0 : 1;
   if (b == null) return -1;
-  return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
+  return String(a).localeCompare(String(b), "en", { numeric: true });
 }

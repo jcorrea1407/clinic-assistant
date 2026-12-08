@@ -7,7 +7,7 @@ describe("GET /api/health", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       ok: true,
-      clients: [{ id: "upland", model: "gpt-6.2-sol", facts: "bundled" }],
+      clients: [{ id: "upland", model: "gpt-6.2-sol", facts: "bundled", factsLoadFailed: false }],
     });
   });
 
