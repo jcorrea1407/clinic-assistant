@@ -174,8 +174,8 @@ describe("failures", () => {
     ]);
   });
 
-  it("replaces a reply cut off by the token limit", async () => {
-    const { provider } = fakeProvider({ reply: ["Our Saturday hours are"], stopReason: "max_tokens" });
+  it.each(["max_tokens", "other"] as const)("replaces a reply that stopped unfinished (%s)", async (stopReason) => {
+    const { provider } = fakeProvider({ reply: ["Our Saturday hours are"], stopReason });
     const events = await turn(provider);
     expect(events.slice(-2)).toEqual([
       { type: "replace", text: "Sorry, my answer was cut short. You can ask the front desk at 403-555-0142." },
