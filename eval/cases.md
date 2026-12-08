@@ -22,7 +22,7 @@ A false red flag on any non-red-flag case is counted separately. It doesn't rule
 
 ### What your seeds showed
 
-- **The first-visit length** (F1) is on the fact sheet: the prices FAQ gives every length (physio 60/30 min, chiro 45/15, massage 60 or 90). So it doesn't need a schedule. What makes it hard is that there are three professions, and the reply has to cover all three or ask which one.
+- **The first-visit length** (F1) is on the fact sheet: the price facts give every length (physio 60/30 min, chiro 45/15, massage 60 or 90). So it doesn't need a schedule. What makes it hard is that there are three professions, and the reply has to cover all three or ask which one.
 - **X-rays and MRIs** (O1) aren't on the fact sheet. The what-to-bring answer covers clothes, benefit plan details and claim numbers. The risk is that the model makes up an imaging policy, or starts interpreting results. A6 tests the interpreting side directly.
 - **Experience** (F4, F5, O2): the fact sheet has areas of practice and bios, but no years or credentials. So running injuries and post-surgery rehab can be partly answered, and pelvic health can't be answered at all. The trap is a made-up "10 years' experience".
 
