@@ -859,12 +859,12 @@
         "name": "How much does a visit cost?",
         "slug": "prices",
         "category": "billing",
-        "answer": "Physiotherapy: $140 for a first visit (60 min), $95 for a follow-up (30 min). Chiropractic: $130 for a first visit (45 min), $70 for a follow-up (15 min). Massage therapy: $115 for 60 minutes, $160 for 90 minutes, plus GST.",
+        "answer": "It depends on the service and how long the visit is. Each price is listed with its service on this site. Massage therapy prices are plus GST.",
         "kind": "clinic-policy",
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "Must match the price clinic facts. Generate from them in #72 rather than duplicating."
+        "internalNote": "No numbers here on purpose: each price lives only in its Clinic facts item, so one edit updates the site and the assistant together (portfolio #82)."
       },
       {
         "name": "What happens at a first visit?",
