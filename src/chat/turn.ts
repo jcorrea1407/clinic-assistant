@@ -27,7 +27,7 @@ export interface PractitionerLink {
 export type ChatEvent =
   | { type: "tier"; tier: Tier; practitioners: PractitionerLink[] }
   | { type: "text"; text: string }
-  /** Replaces all text sent so far this turn (the reply was declined mid-stream). */
+  /** Replaces all text sent so far this turn: the reply was declined or stopped before finishing (a fixed message), or `""` when a fallback model takes over. */
   | { type: "replace"; text: string }
   | { type: "error"; text: string }
   /**
