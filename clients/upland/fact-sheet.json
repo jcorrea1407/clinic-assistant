@@ -327,7 +327,7 @@
         "name": "Price: massage therapy (60 min)",
         "slug": "price-massage-60",
         "category": "prices",
-        "value": "$115 + GST",
+        "value": "$115",
         "minutes": 60,
         "kind": "clinic-policy",
         "sourceTitle": null,
@@ -339,7 +339,7 @@
         "name": "Price: massage therapy (90 min)",
         "slug": "price-massage-90",
         "category": "prices",
-        "value": "$160 + GST",
+        "value": "$160",
         "minutes": 90,
         "kind": "clinic-policy",
         "sourceTitle": null,
@@ -370,6 +370,18 @@
         "sourceUrl": null,
         "reviewBy": null,
         "internalNote": "Massage isn't on the exempt list, but charging GST also depends on the clinic being GST-registered, so this is policy."
+      },
+      {
+        "name": "Coverage for Seniors: chiropractic",
+        "slug": "seniors-chiro-coverage",
+        "category": "billing",
+        "value": "Alberta's Coverage for Seniors program pays for chiropractic care up to $25 a visit, to a maximum of $200 a person each benefit year. It's for Albertans 65 and over with active Alberta Health Care coverage, and Alberta Blue Cross handles the claims. It doesn't cover physiotherapy or massage therapy.",
+        "minutes": null,
+        "kind": "public-rule",
+        "sourceTitle": "Government of Alberta, Coverage for Seniors Program",
+        "sourceUrl": "https://www.alberta.ca/coverage-for-seniors-program",
+        "reviewBy": null,
+        "internalNote": "The only place the amounts live (the FAQ 'I'm a senior' points here). Chiropractic only, so it's on the chiropractor's Billing rows (Practitioners) and not on Home. The 'benefit year' isn't defined on the page; don't explain it. Page checked 2026-12-08."
       },
       {
         "name": "Payment methods",
@@ -738,12 +750,12 @@
         "name": "I'm a senior. Is chiropractic covered?",
         "slug": "seniors-chiro",
         "category": "billing",
-        "answer": "If you're on Alberta's Coverage for Seniors program, it pays up to $25 per chiropractic visit, to a maximum of $200 per person each benefit year.",
+        "answer": "Yes, if you're 65 or over. Alberta's Coverage for Seniors program pays part of each chiropractic visit, up to a yearly maximum. The amounts are listed on our chiropractor's page.",
         "kind": "public-rule",
         "sourceTitle": "Government of Alberta, Coverage for Seniors program",
         "sourceUrl": "https://www.alberta.ca/coverage-for-seniors-program",
         "reviewBy": null,
-        "internalNote": "The 'benefit year' isn't defined on the page; don't explain it."
+        "internalNote": "No amounts here on purpose: they live only in the Clinic fact 'Coverage for Seniors: chiropractic', so one edit updates the site and the assistant together (portfolio #82 rule)."
       },
       {
         "name": "I'm on AISH. Can I get help with the cost?",
