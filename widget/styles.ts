@@ -106,6 +106,13 @@ p, ul, h2 { margin: 0; }
   -webkit-font-smoothing: antialiased;
   transition: transform 160ms var(--ca-ease-out), opacity 200ms var(--ca-ease-out);
 }
+/* A faint light ring, so the launcher still reads as a button over the site's
+   own charcoal bands. On a light page it nearly disappears. Inset, so the size
+   doesn't change. */
+.launcher { box-shadow: inset 0 0 0 1px var(--ca-hairline-on-field); }
+.launcher:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--ca-hairline-on-field), 0 0 0 2px var(--ca-ground), 0 0 0 4px var(--ca-ink);
+}
 .launcher:active { transform: scale(0.97); }
 @media ${DESKTOP_QUERY} {
   .launcher { right: 25px; bottom: 30px; }
