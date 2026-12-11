@@ -105,8 +105,10 @@ p, ul, h2 { margin: 0; }
 @media ${DESKTOP_QUERY} {
   .launcher { right: 25px; bottom: 30px; }
 }
-/* On a phone the sheet covers the launcher anyway; hiding it keeps it out of the way of the scrim. */
 @media not ${DESKTOP_QUERY} {
+  /* launcher: "desktop": the site has its own Ask button on phones. */
+  .launcher.desktop-only { display: none; }
+  /* On a phone the sheet covers the launcher anyway; hiding it keeps it out of the way of the scrim. */
   .launcher[aria-expanded="true"] { opacity: 0; pointer-events: none; }
 }
 

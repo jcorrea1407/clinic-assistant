@@ -18,7 +18,7 @@ describe("GET /api/widget", () => {
     expect(config).toMatchObject({
       client: "upland",
       title: "Ask Upland",
-      launcher: true,
+      launcher: "desktop",
       handoff: { title: "Ask the front desk", consent: consentLine(upland.name) },
       theme: { colours: { accent: "#56603A" } },
     });
