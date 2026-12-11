@@ -1,5 +1,5 @@
 import type { WidgetConfig } from "../src/widget/types.js";
-import { leaveModal } from "./dom.js";
+import { leaveModalThen } from "./dom.js";
 import { AssistantWidget, type OpenOptions } from "./ui.js";
 
 // The embed:
@@ -8,7 +8,7 @@ import { AssistantWidget, type OpenOptions } from "./ui.js";
 //
 // Any element with `data-assistant-open` opens the widget when clicked, and
 // `data-assistant-prefill="…"` puts that text in the message box. A trigger
-// inside a modal dialog (a site's menu) closes it first. Scripts can
+// inside a modal dialog (a site's menu) closes that dialog first. Scripts can
 // call `window.ClinicAssistant.open({ prefill })` and `.close()`.
 
 interface ClinicAssistantApi {
@@ -34,8 +34,11 @@ function boot(script: HTMLScriptElement): void {
   const api = (script.dataset.api ?? new URL(script.src).origin).replace(/\/$/, "");
 
   let widget: AssistantWidget | undefined;
-  /** An open() that came before the widget was ready: the last one wins. */
-  let queued: OpenOptions | undefined;
+  /** An open() that came before the widget was ready: the last one wins. A click keeps its trigger. */
+  let queued: (OpenOptions & { trigger?: Element }) | undefined;
+  /** Opens from a clicked trigger, leaving the site's modal first if it's in one. */
+  const openFrom = (trigger: Element, prefill: string | undefined) =>
+    leaveModalThen(trigger, (opener) => widget?.open({ prefill, opener }));
 
   window.ClinicAssistant = {
     open(options = {}) {
@@ -61,9 +64,10 @@ function boot(script: HTMLScriptElement): void {
     const href = trigger.getAttribute("href");
     if (!widget && href && !href.startsWith("#")) return;
     event.preventDefault();
-    const options = { prefill: trigger.getAttribute("data-assistant-prefill") ?? undefined, opener: leaveModal(trigger) };
-    if (widget) widget.open(options);
-    else queued = options;
+    const prefill = trigger.getAttribute("data-assistant-prefill") ?? undefined;
+    // Before it's ready, the site's menu stays open: if the load fails, nothing vanishes.
+    if (widget) openFrom(trigger, prefill);
+    else queued = { prefill, trigger };
   };
   // Listening before the widget is ready, so an early click opens it once it is.
   document.addEventListener("click", onClick);
@@ -77,7 +81,8 @@ function boot(script: HTMLScriptElement): void {
       host.id = "clinic-assistant";
       document.body.append(host);
       widget = new AssistantWidget(config, api, host);
-      if (queued) widget.open(queued);
+      if (queued?.trigger) openFrom(queued.trigger, queued.prefill);
+      else if (queued) widget.open(queued);
       queued = undefined;
     } catch (error) {
       console.error("[clinic-assistant] The assistant couldn't load.", error);

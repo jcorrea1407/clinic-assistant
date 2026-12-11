@@ -33,21 +33,35 @@ export function deepActiveElement(): Element | null {
 }
 
 /**
- * A trigger inside a site's modal dialog (a full-screen menu, say) would open
- * the panel underneath it, because a modal sits in the top layer. So close that
- * dialog first and return where focus should go when the widget closes: the
- * element the browser gave focus back to, usually the control that opened the
- * dialog. A trigger that isn't in an open modal is its own return point.
+ * Calls `open` with where focus should go when the widget closes, after
+ * leaving any modal dialog the trigger sits in. A trigger inside a site's modal
+ * (a full-screen menu, say) would otherwise open the panel underneath it,
+ * because a modal sits in the top layer.
+ *
+ * The site's own `close` listeners (a scroll unlock, a focus return) run when
+ * the dialog's `close` event fires, a task after close(). Opening from that
+ * event, after them, means they can't undo the widget's scroll lock or pull
+ * focus out of it.
  */
-export function leaveModal(trigger: Element): Element | null {
+export function leaveModalThen(trigger: Element, open: (opener: Element | null) => void): void {
+  const modal = openModalAround(trigger);
+  if (modal) {
+    modal.addEventListener("close", () => open(returnPoint(modal)), { once: true });
+    modal.close();
+    return;
+  }
   const dialog = trigger.closest("dialog");
-  if (!dialog?.open || !isModal(dialog)) return trigger;
-  dialog.close();
-  const restored = deepActiveElement();
-  if (restored && restored !== document.body && !dialog.contains(restored)) return restored;
-  // No focus given back (the dialog was opened from script, or the browser
-  // doesn't restore it): try the button that opens the dialog.
-  return dialog.id ? document.querySelector(`[commandfor="${CSS.escape(dialog.id)}"]`) : null;
+  // The site closed its dialog on the click already: the trigger is hidden now.
+  if (dialog && !dialog.open) return open(returnPoint(dialog));
+  open(trigger);
+}
+
+/** The nearest open modal dialog around `el`, looking past non-modal ones. */
+function openModalAround(el: Element): HTMLDialogElement | null {
+  for (let dialog = el.closest("dialog"); dialog; dialog = dialog.parentElement?.closest("dialog") ?? null) {
+    if (dialog.open && isModal(dialog)) return dialog;
+  }
+  return null;
 }
 
 function isModal(dialog: HTMLDialogElement): boolean {
@@ -56,4 +70,19 @@ function isModal(dialog: HTMLDialogElement): boolean {
   } catch {
     return true; // `:modal` needs Safari 15.6. Before that, treat any open dialog as one.
   }
+}
+
+/**
+ * Where focus goes once `dialog` has closed: where the browser put it (usually
+ * the control that opened the dialog), else a button outside the dialog that
+ * opens it, else nowhere in particular.
+ */
+function returnPoint(dialog: HTMLDialogElement): Element | null {
+  const active = deepActiveElement();
+  if (active && active !== document.body && !dialog.contains(active)) return active;
+  if (!dialog.id) return null;
+  const invokers = [...document.querySelectorAll(`[commandfor="${CSS.escape(dialog.id)}"]`)].filter(
+    (el) => !dialog.contains(el),
+  );
+  return invokers.find((el) => el.getAttribute("command") === "show-modal") ?? invokers[0] ?? null;
 }
