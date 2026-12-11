@@ -1,4 +1,5 @@
 import type { WidgetConfig } from "../src/widget/types.js";
+import { leaveModal } from "./dom.js";
 import { AssistantWidget, type OpenOptions } from "./ui.js";
 
 // The embed:
@@ -6,7 +7,8 @@ import { AssistantWidget, type OpenOptions } from "./ui.js";
 //   <script src="https://<api host>/widget.js" data-client="upland" defer></script>
 //
 // Any element with `data-assistant-open` opens the widget when clicked, and
-// `data-assistant-prefill="…"` puts that text in the message box. Scripts can
+// `data-assistant-prefill="…"` puts that text in the message box. A trigger
+// inside a modal dialog (a site's menu) closes it first. Scripts can
 // call `window.ClinicAssistant.open({ prefill })` and `.close()`.
 
 interface ClinicAssistantApi {
@@ -59,7 +61,7 @@ function boot(script: HTMLScriptElement): void {
     const href = trigger.getAttribute("href");
     if (!widget && href && !href.startsWith("#")) return;
     event.preventDefault();
-    const options = { prefill: trigger.getAttribute("data-assistant-prefill") ?? undefined, opener: trigger };
+    const options = { prefill: trigger.getAttribute("data-assistant-prefill") ?? undefined, opener: leaveModal(trigger) };
     if (widget) widget.open(options);
     else queued = options;
   };

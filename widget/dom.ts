@@ -31,3 +31,29 @@ export function deepActiveElement(): Element | null {
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
   return el;
 }
+
+/**
+ * A trigger inside a site's modal dialog (a full-screen menu, say) would open
+ * the panel underneath it, because a modal sits in the top layer. So close that
+ * dialog first and return where focus should go when the widget closes: the
+ * element the browser gave focus back to, usually the control that opened the
+ * dialog. A trigger that isn't in an open modal is its own return point.
+ */
+export function leaveModal(trigger: Element): Element | null {
+  const dialog = trigger.closest("dialog");
+  if (!dialog?.open || !isModal(dialog)) return trigger;
+  dialog.close();
+  const restored = deepActiveElement();
+  if (restored && restored !== document.body && !dialog.contains(restored)) return restored;
+  // No focus given back (the dialog was opened from script, or the browser
+  // doesn't restore it): try the button that opens the dialog.
+  return dialog.id ? document.querySelector(`[commandfor="${CSS.escape(dialog.id)}"]`) : null;
+}
+
+function isModal(dialog: HTMLDialogElement): boolean {
+  try {
+    return dialog.matches(":modal");
+  } catch {
+    return true; // `:modal` needs Safari 15.6. Before that, treat any open dialog as one.
+  }
+}
