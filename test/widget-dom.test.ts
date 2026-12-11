@@ -77,6 +77,16 @@ describe("leaveModal", () => {
     expect($<HTMLDialogElement>("#outer").open).toBe(false);
   });
 
+  it("closes every modal around the trigger, not just the innermost", () => {
+    document.body.innerHTML = `
+      <dialog id="outer"><dialog id="inner"><a href="#" id="nested">Ask us</a></dialog></dialog>`;
+    $<HTMLDialogElement>("#outer").showModal();
+    $<HTMLDialogElement>("#inner").showModal();
+    leaveModal($("#nested"));
+    expect($<HTMLDialogElement>("#inner").open).toBe(false);
+    expect($<HTMLDialogElement>("#outer").open).toBe(false);
+  });
+
   it("leaves a non-modal open dialog open", () => {
     dialog().show();
     expect(leaveModal($("#inside"))).toBe($("#inside"));

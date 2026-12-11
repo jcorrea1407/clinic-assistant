@@ -1,5 +1,5 @@
 import type { WidgetConfig } from "../src/widget/types.js";
-import { leaveModal, openModalAround } from "./dom.js";
+import { leaveModal } from "./dom.js";
 import { AssistantWidget, type OpenOptions } from "./ui.js";
 
 // The embed:
@@ -67,16 +67,7 @@ function boot(script: HTMLScriptElement): void {
       return;
     }
     // Before it's ready, the site's menu stays open, so a failed load closes nothing.
-    // If the visitor closes the menu while waiting, they've moved on: drop the open.
-    const pending = { prefill, trigger };
-    queued = pending;
-    openModalAround(trigger)?.addEventListener(
-      "close",
-      () => {
-        if (queued === pending) queued = undefined;
-      },
-      { once: true },
-    );
+    queued = { prefill, trigger };
   };
   // Listening before the widget is ready, so an early click opens it once it is.
   document.addEventListener("click", onClick);

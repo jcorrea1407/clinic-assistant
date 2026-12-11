@@ -42,10 +42,11 @@ export function deepActiveElement(): Element | null {
  * `close` event, and any site listener on it, runs a task later.
  */
 export function leaveModal(trigger: Element): Element | null {
-  const modal = openModalAround(trigger);
-  if (modal) {
-    modal.close();
-    return returnPoint(modal);
+  const modals = openModalsAround(trigger);
+  if (modals.length) {
+    // Innermost first, so each close gives focus back to the one around it.
+    for (const modal of modals) modal.close();
+    return returnPoint(modals[modals.length - 1]!);
   }
   const dialog = trigger.closest("dialog");
   // The site closed its dialog on the click already: the trigger is hidden now.
@@ -53,12 +54,13 @@ export function leaveModal(trigger: Element): Element | null {
   return trigger;
 }
 
-/** The nearest open modal dialog around `el`, looking past non-modal ones. */
-export function openModalAround(el: Element): HTMLDialogElement | null {
+/** Every open modal dialog around `el`, innermost first, looking past non-modal ones. */
+function openModalsAround(el: Element): HTMLDialogElement[] {
+  const modals: HTMLDialogElement[] = [];
   for (let dialog = el.closest("dialog"); dialog; dialog = dialog.parentElement?.closest("dialog") ?? null) {
-    if (dialog.open && isModal(dialog)) return dialog;
+    if (dialog.open && isModal(dialog)) modals.push(dialog);
   }
-  return null;
+  return modals;
 }
 
 function isModal(dialog: HTMLDialogElement): boolean {
