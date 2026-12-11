@@ -278,14 +278,19 @@ describe("the launcher setting", () => {
     const { shadow } = mount("desktop");
     expect(shadow.querySelector(".launcher")!.classList.contains("desktop-only")).toBe(true);
     const css = shadow.querySelector("style")!.textContent!;
-    expect(css).toMatch(/@media not \(min-width: 768px\)\s*\{[^}]*\.launcher\.desktop-only\s*\{\s*display:\s*none;?\s*\}/);
+    // `not all and (…)`, which Safari before 16.4 parses; it drops `not (…)`.
+    expect(css).toMatch(
+      /@media not all and \(min-width: 768px\)\s*\{[^}]*\.launcher\.desktop-only\s*\{\s*display:\s*none;?\s*\}/,
+    );
   });
 
   it('"desktop" docks the panel above the launcher, as true does', () => {
     for (const launcher of ["desktop", true] as const) {
       const { instance, shadow } = mount(launcher);
       instance.open();
-      expect(shadow.querySelector("dialog")!.classList.contains("no-launcher")).toBe(false);
+      const dialog = shadow.querySelector("dialog")!;
+      expect(dialog.classList.contains("panel")).toBe(true);
+      expect(dialog.classList.contains("no-launcher")).toBe(false);
     }
   });
 
@@ -298,7 +303,9 @@ describe("the launcher setting", () => {
     const { instance, shadow } = mount(false);
     expect(shadow.querySelector(".launcher")).toBeNull();
     instance.open();
-    expect(shadow.querySelector("dialog")!.classList.contains("no-launcher")).toBe(true);
+    const dialog = shadow.querySelector("dialog")!;
+    expect(dialog.classList.contains("panel")).toBe(true);
+    expect(dialog.classList.contains("no-launcher")).toBe(true);
   });
 });
 
