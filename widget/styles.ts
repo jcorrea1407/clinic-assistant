@@ -67,6 +67,7 @@ export const styles = /* css */ `
   --ca-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ca-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ca-z: 2147483000;
+  --ca-focus-ring: 0 0 0 2px var(--ca-ground), 0 0 0 4px var(--ca-ink);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -81,9 +82,11 @@ p, ul, h2 { margin: 0; }
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 
-/* Keyboard focus: a 2px ground ring inside a 2px ink ring (Button spec in Figma). */
+/* Keyboard focus: a 2px ground ring inside a 2px ink ring (Button spec in Figma).
+   The transparent outline is invisible, except in forced colours (Windows High
+   Contrast), which drops box-shadows and paints outlines in a system colour. */
 :focus { outline: none; }
-:focus-visible { box-shadow: 0 0 0 2px var(--ca-ground), 0 0 0 4px var(--ca-ink); }
+:focus-visible { box-shadow: var(--ca-focus-ring); outline: 2px solid transparent; outline-offset: 2px; }
 .red-flag :focus-visible { box-shadow: 0 0 0 2px var(--ca-field), 0 0 0 4px var(--ca-on-field); }
 
 /* ---------- Launcher ---------- */
@@ -105,6 +108,15 @@ p, ul, h2 { margin: 0; }
   line-height: 20px;
   -webkit-font-smoothing: antialiased;
   transition: transform 160ms var(--ca-ease-out), opacity 200ms var(--ca-ease-out);
+}
+/* A faint ring in the label colour, so the launcher still reads as a button
+   over a band of the site in its own colour (Upland's charcoal). On a page of
+   the other tone it nearly disappears. Inset, so the size doesn't change. */
+.launcher { box-shadow: inset 0 0 0 1px var(--ca-hairline-on-field); }
+.launcher:focus-visible { box-shadow: inset 0 0 0 1px var(--ca-hairline-on-field), var(--ca-focus-ring); }
+/* Forced colours drop box-shadows: give the launcher a real edge there. */
+@media (forced-colors: active) {
+  .launcher { border: 1px solid ButtonText; }
 }
 .launcher:active { transform: scale(0.97); }
 @media ${DESKTOP_QUERY} {
