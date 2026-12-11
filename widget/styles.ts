@@ -11,6 +11,11 @@ import type { WidgetConfig } from "../src/widget/types.js";
 
 /** Panel above this width; bottom sheet below it. */
 export const DESKTOP_QUERY = "(min-width: 768px)";
+/**
+ * Exactly the widths DESKTOP_QUERY doesn't match. Written `not all and (…)`, not
+ * `not (…)`: Safari before 16.4 drops the shorter Level 4 form, so the rule never applies.
+ */
+const PHONE_QUERY = `not all and ${DESKTOP_QUERY}`;
 
 function rgba(hex: string, alpha: number): string {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -105,8 +110,10 @@ p, ul, h2 { margin: 0; }
 @media ${DESKTOP_QUERY} {
   .launcher { right: 25px; bottom: 30px; }
 }
-/* On a phone the sheet covers the launcher anyway; hiding it keeps it out of the way of the scrim. */
-@media not ${DESKTOP_QUERY} {
+@media ${PHONE_QUERY} {
+  /* launcher: "desktop": the site has its own Ask button on phones. */
+  .launcher.desktop-only { display: none; }
+  /* On a phone the sheet covers the launcher anyway; hiding it keeps it out of the way of the scrim. */
   .launcher[aria-expanded="true"] { opacity: 0; pointer-events: none; }
 }
 

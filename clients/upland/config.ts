@@ -37,8 +37,9 @@ export default {
     placeholder: "Ask about prices, hours, billing…",
     launcherLabel: "Ask a question",
     sourceLabel: "From Upland's facts",
-    // On until the site's fixed Book/Ask bar exists on phone (portfolio plan, step 8).
-    launcher: true,
+    // Desktop and tablet only: on phones (below 768px) the site's fixed Book/Ask bar
+    // has the Ask button (portfolio plan, step 8).
+    launcher: "desktop",
     emergency: [
       { label: "Call 911", detail: "Emergency", tel: "911" },
       { label: "Call 811", detail: "Health Link · nurses 24/7", tel: "811" },

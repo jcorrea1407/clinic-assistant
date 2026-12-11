@@ -266,6 +266,49 @@ describe("the widget", () => {
   });
 });
 
+describe("the launcher setting", () => {
+  const mount = (launcher: WidgetConfig["launcher"]) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const instance = new AssistantWidget({ ...config, launcher }, "https://api.test", host);
+    return { instance, shadow: host.shadowRoot! };
+  };
+
+  it('"desktop" keeps the launcher but hides it below the desktop width', () => {
+    const { shadow } = mount("desktop");
+    expect(shadow.querySelector(".launcher")!.classList.contains("desktop-only")).toBe(true);
+    const css = shadow.querySelector("style")!.textContent!;
+    // `not all and (…)`, which Safari before 16.4 parses; it drops `not (…)`.
+    expect(css).toMatch(
+      /@media not all and \(min-width: 768px\)\s*\{[^}]*\.launcher\.desktop-only\s*\{\s*display:\s*none;?\s*\}/,
+    );
+  });
+
+  it('"desktop" docks the panel above the launcher, as true does', () => {
+    for (const launcher of ["desktop", true] as const) {
+      const { instance, shadow } = mount(launcher);
+      instance.open();
+      const dialog = shadow.querySelector("dialog")!;
+      expect(dialog.classList.contains("panel")).toBe(true);
+      expect(dialog.classList.contains("no-launcher")).toBe(false);
+    }
+  });
+
+  it("true shows the launcher at every width", () => {
+    const { shadow } = mount(true);
+    expect(shadow.querySelector(".launcher")!.classList.contains("desktop-only")).toBe(false);
+  });
+
+  it("false leaves the launcher out and docks the panel lower", () => {
+    const { instance, shadow } = mount(false);
+    expect(shadow.querySelector(".launcher")).toBeNull();
+    instance.open();
+    const dialog = shadow.querySelector("dialog")!;
+    expect(dialog.classList.contains("panel")).toBe(true);
+    expect(dialog.classList.contains("no-launcher")).toBe(true);
+  });
+});
+
 describe("roleLine", () => {
   const priya = { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", name: "Dr. Priya Nair", title: "Chiropractor", bookingUrl: "/book?with=priya-nair" };
 

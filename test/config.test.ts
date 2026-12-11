@@ -41,6 +41,17 @@ describe("client config", () => {
     },
   );
 
+  it.each([true, false, "desktop"])("accepts launcher: %s", async (launcher) => {
+    const { config: loaded } = await loadClient(config({ widget: widget({ launcher }) }));
+    expect(loaded.widget.launcher).toBe(launcher);
+  });
+
+  it("rejects a launcher setting other than true, false or desktop", async () => {
+    await expect(loadClient(config({ widget: widget({ launcher: "phone" }) }))).rejects.toThrow(
+      /Config for upland is invalid:[\s\S]*launcher/,
+    );
+  });
+
   it("rejects an emergency number that isn't digits", async () => {
     const emergency = [{ label: "Call 911", detail: "Emergency", tel: "9-1-1" }];
     await expect(loadClient(config({ widget: widget({ emergency }) }))).rejects.toThrow(ConfigError);

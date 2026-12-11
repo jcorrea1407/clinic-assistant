@@ -158,7 +158,7 @@ One script tag on the clinic's site:
 <script src="https://<this deployment>/widget.js" data-client="upland" defer></script>
 ```
 
-It adds a launcher button ("Ask a question", bottom right) and renders everything inside a **Shadow DOM**, so the site's CSS can't reach the widget and the widget's can't reach the site. It uses the site's fonts if they're loaded and falls back to system fonts. The API is wherever `widget.js` came from; `data-api="https://…"` overrides that.
+It adds a launcher button ("Ask a question", bottom right) unless the client's config turns it off (`widget.launcher`: `true`, `false`, or `"desktop"` for 768px and wider only, when the site has its own Ask button on phones), and renders everything inside a **Shadow DOM**, so the site's CSS can't reach the widget and the widget's can't reach the site. It uses the site's fonts if they're loaded and falls back to system fonts. The API is wherever `widget.js` came from; `data-api="https://…"` overrides that.
 
 **Opening it from the page.** Any element with `data-assistant-open` opens the widget when clicked. Add `data-assistant-prefill="I'm not sure who to see."` to put that text in the message box; it isn't sent until the visitor presses send. Scripts can call `ClinicAssistant.open({ prefill })` and `ClinicAssistant.close()`. A trigger link with a real `href` still goes there if it's clicked before the widget has loaded (or if it never loads), and Ctrl/Cmd/Shift-clicks keep their usual meaning; give Ask links `href="#"`. In Webflow, both attributes go on a link under Element settings → Custom attributes.
 
@@ -176,7 +176,7 @@ It adds a launcher button ("Ask a question", bottom right) and renders everythin
 
 **Motion.** Transform and opacity only. The sheet rises (500 ms, drawer curve) and the scrim fades; the desktop panel fades and rises 8px (200 ms). Messages fade in and rise 8px, and Book rows follow 60 ms apart. The red flag appears at once. With reduced motion, everything is a plain fade and nothing pulses.
 
-**Settings** live in the client's config under `widget`: the title, intro, suggestions, placeholder, launcher label and whether to show the launcher, the source label's opening words, the emergency call rows, the concept-site notes, the allowed origins and the theme (colours, fonts, display weight, radius), which mirrors the site's Brand variables. The handoff wording comes from `src/handoff/copy.ts`, the same copy the server uses.
+**Settings** live in the client's config under `widget`: the title, intro, suggestions, placeholder, launcher label and where to show the launcher (everywhere, nowhere or desktop only), the source label's opening words, the emergency call rows, the concept-site notes, the allowed origins and the theme (colours, fonts, display weight, radius), which mirrors the site's Brand variables. The handoff wording comes from `src/handoff/copy.ts`, the same copy the server uses.
 
 **CORS.** Each client lists the sites allowed to call the API from a browser in `widget.allowedOrigins`. A preflight from any configured origin passes; the real request must come from an origin of the client it names, or it gets a `403`. Same-origin requests (the test page) and requests without an `Origin` header (curl, the eval) pass. This keeps other sites' pages from using the API; it isn't access control, since anything outside a browser can send any `Origin`.
 

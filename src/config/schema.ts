@@ -98,8 +98,12 @@ const Widget = z.strictObject({
   launcherLabel: line(30),
   /** Starts the label under a fact answer, e.g. "From Upland's facts" (then " · Billing"). */
   sourceLabel: line(40),
-  /** Show the widget's own launcher button. Off once the site has its own Ask button everywhere. */
-  launcher: z.boolean(),
+  /**
+   * Show the widget's own launcher button. "desktop" shows it only where the widget
+   * is a docked panel (768px and wider), for a site with its own Ask button on phones.
+   * false once the site has its own Ask button everywhere.
+   */
+  launcher: z.union([z.boolean(), z.literal("desktop")]),
   /** The call rows under the fixed red-flag message. The message itself comes from the fact sheet. */
   emergency: z.array(EmergencyLine).min(1).max(3),
   /** Set for a concept clinic, whose handoffs go to a demo inbox. Null for a real clinic. */

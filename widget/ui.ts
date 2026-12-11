@@ -80,7 +80,13 @@ export class AssistantWidget {
 
     this.launcher = h(
       "button",
-      { type: "button", class: "launcher", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-controls": "ca-dialog" },
+      {
+        type: "button",
+        class: config.launcher === "desktop" ? "launcher desktop-only" : "launcher",
+        "aria-haspopup": "dialog",
+        "aria-expanded": "false",
+        "aria-controls": "ca-dialog",
+      },
       h("span", { class: "underline" }, config.launcherLabel),
     );
     this.launcher.addEventListener("click", () => (this.isOpen ? this.close() : this.open({ opener: this.launcher })));
@@ -234,7 +240,8 @@ export class AssistantWidget {
   private show(): void {
     const sheet = !this.desktop.matches;
     this.dialog.className = sheet ? "sheet" : "panel";
-    if (!this.config.launcher) this.dialog.classList.add("no-launcher");
+    // "desktop" has a launcher wherever the panel docks, so only false docks it lower.
+    if (this.config.launcher === false) this.dialog.classList.add("no-launcher");
     this.modal = sheet;
     if (sheet) {
       this.dialog.showModal();
