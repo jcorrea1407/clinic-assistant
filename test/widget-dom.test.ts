@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
-import { leaveModalThen } from "../widget/dom.js";
+import { leaveModal } from "../widget/dom.js";
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector(selector) as T;
 
@@ -16,6 +16,10 @@ HTMLDialogElement.prototype.close = function (this: HTMLDialogElement, ...args: 
   modals.delete(this);
   close.apply(this, args);
 };
+// happy-dom lays nothing out, so getClientRects() is always empty. Treat `hidden` as not rendered.
+Element.prototype.getClientRects = function (this: Element) {
+  return (this.hasAttribute("hidden") ? [] : [new DOMRect(0, 0, 1, 1)]) as unknown as DOMRectList;
+};
 Element.prototype.matches = function (this: Element, selector: string) {
   return selector === ":modal" ? modals.has(this) : matches.call(this, selector);
 } as typeof matches;
@@ -26,73 +30,56 @@ beforeEach(() => {
       <button commandfor="menu-dialog" command="close">Close</button>
       <a href="#" id="inside">Ask us</a>
     </dialog>
-    <button id="menu" commandfor="menu-dialog" command="show-modal">Menu</button>
+    <button commandfor="menu-dialog" command="close">Close too</button>
+    <button id="menu" commandfor="menu-dialog" command="Show-Modal">Menu</button>
     <a href="#" id="outside">Ask us</a>`;
 });
 
-/** Runs leaveModalThen and resolves with the opener it hands to `open`. */
-const openerFor = (trigger: Element) =>
-  new Promise<Element | null>((resolve) => leaveModalThen(trigger, resolve));
 const dialog = () => $<HTMLDialogElement>("dialog");
 
-describe("leaveModalThen", () => {
-  it("opens at once from a trigger outside any dialog, returning focus to it", () => {
-    let opener: Element | null | undefined;
-    leaveModalThen($("#outside"), (el) => (opener = el));
-    expect(opener).toBe($("#outside"));
+describe("leaveModal", () => {
+  it("leaves a trigger outside any dialog alone and returns it", () => {
+    expect(leaveModal($("#outside"))).toBe($("#outside"));
   });
 
-  it("closes the modal first and opens only after the site's close listeners ran", async () => {
+  it("closes the modal within the call and returns where focus went back to", () => {
     document.body.insertAdjacentHTML("beforeend", '<button id="elsewhere">Elsewhere</button>');
-    const order: string[] = [];
-    // Browsers give focus back on close; happy-dom doesn't, so the site's listener does it here.
-    dialog().addEventListener("close", () => {
-      order.push("site");
-      $("#elsewhere").focus();
-    });
+    // Browsers give focus back as part of close(); happy-dom doesn't, so do it here.
+    dialog().addEventListener("close", () => $("#elsewhere").focus());
     dialog().showModal();
     $("#inside").focus();
-    const opened = new Promise<Element | null>((resolve) =>
-      leaveModalThen($("#inside"), (el) => {
-        order.push("widget");
-        resolve(el);
-      }),
-    );
+    expect(leaveModal($("#inside"))).toBe($("#elsewhere"));
     expect(dialog().open).toBe(false);
-    expect(await opened).toBe($("#elsewhere"));
-    expect(order).toEqual(["site", "widget"]);
   });
 
-  it("falls back to the opening button outside the dialog, never its close button", async () => {
+  it("falls back to the visible button outside the dialog that opens it, never a close button", () => {
     dialog().showModal();
     $("#inside").focus();
-    expect(await openerFor($("#inside"))).toBe($("#menu"));
+    expect(leaveModal($("#inside"))).toBe($("#menu"));
   });
 
-  it("hands over null when focus wasn't given back and nothing outside opens the dialog", async () => {
-    $("#menu").remove();
+  it("returns null when focus wasn't given back and no visible button opens the dialog", () => {
+    $("#menu").setAttribute("hidden", "");
     dialog().showModal();
     $("#inside").focus();
-    expect(await openerFor($("#inside"))).toBeNull();
+    expect(leaveModal($("#inside"))).toBeNull();
   });
 
-  it("doesn't return focus to a trigger the site already hid by closing its dialog", async () => {
-    expect(await openerFor($("#inside"))).toBe($("#menu"));
+  it("doesn't return focus to a trigger the site already hid by closing its dialog", () => {
+    expect(leaveModal($("#inside"))).toBe($("#menu"));
   });
 
-  it("closes a modal around a non-modal dialog the trigger sits in", async () => {
+  it("closes a modal around a non-modal dialog the trigger sits in", () => {
     document.body.innerHTML = `
       <dialog id="outer"><dialog open id="inner"><a href="#" id="nested">Ask us</a></dialog></dialog>`;
     $<HTMLDialogElement>("#outer").showModal();
-    await openerFor($("#nested"));
+    leaveModal($("#nested"));
     expect($<HTMLDialogElement>("#outer").open).toBe(false);
   });
 
   it("leaves a non-modal open dialog open", () => {
-    let opener: Element | null | undefined;
     dialog().show();
-    leaveModalThen($("#inside"), (el) => (opener = el));
-    expect(opener).toBe($("#inside"));
+    expect(leaveModal($("#inside"))).toBe($("#inside"));
     expect(dialog().open).toBe(true);
   });
 });

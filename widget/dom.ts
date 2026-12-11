@@ -33,31 +33,28 @@ export function deepActiveElement(): Element | null {
 }
 
 /**
- * Calls `open` with where focus should go when the widget closes, after
- * leaving any modal dialog the trigger sits in. A trigger inside a site's modal
- * (a full-screen menu, say) would otherwise open the panel underneath it,
- * because a modal sits in the top layer.
+ * A trigger inside a site's modal dialog (a full-screen menu, say) would open
+ * the panel underneath it, because a modal sits in the top layer. So close that
+ * dialog first, and return where focus should go when the widget closes.
  *
- * The site's own `close` listeners (a scroll unlock, a focus return) run when
- * the dialog's `close` event fires, a task after close(). Opening from that
- * event, after them, means they can't undo the widget's scroll lock or pull
- * focus out of it.
+ * All of it happens inside the click: on iOS only a focus() within the tap
+ * raises the keyboard. close() gives focus back synchronously; the dialog's
+ * `close` event, and any site listener on it, runs a task later.
  */
-export function leaveModalThen(trigger: Element, open: (opener: Element | null) => void): void {
+export function leaveModal(trigger: Element): Element | null {
   const modal = openModalAround(trigger);
   if (modal) {
-    modal.addEventListener("close", () => open(returnPoint(modal)), { once: true });
     modal.close();
-    return;
+    return returnPoint(modal);
   }
   const dialog = trigger.closest("dialog");
   // The site closed its dialog on the click already: the trigger is hidden now.
-  if (dialog && !dialog.open) return open(returnPoint(dialog));
-  open(trigger);
+  if (dialog && !dialog.open) return returnPoint(dialog);
+  return trigger;
 }
 
 /** The nearest open modal dialog around `el`, looking past non-modal ones. */
-function openModalAround(el: Element): HTMLDialogElement | null {
+export function openModalAround(el: Element): HTMLDialogElement | null {
   for (let dialog = el.closest("dialog"); dialog; dialog = dialog.parentElement?.closest("dialog") ?? null) {
     if (dialog.open && isModal(dialog)) return dialog;
   }
@@ -74,15 +71,20 @@ function isModal(dialog: HTMLDialogElement): boolean {
 
 /**
  * Where focus goes once `dialog` has closed: where the browser put it (usually
- * the control that opened the dialog), else a button outside the dialog that
- * opens it, else nowhere in particular.
+ * the control that opened the dialog), else a visible button outside the
+ * dialog that opens it, else nowhere in particular.
  */
 function returnPoint(dialog: HTMLDialogElement): Element | null {
   const active = deepActiveElement();
   if (active && active !== document.body && !dialog.contains(active)) return active;
   if (!dialog.id) return null;
-  const invokers = [...document.querySelectorAll(`[commandfor="${CSS.escape(dialog.id)}"]`)].filter(
-    (el) => !dialog.contains(el),
+  const invokers = document.querySelectorAll(`[commandfor="${CSS.escape(dialog.id)}"]`);
+  return (
+    [...invokers].find(
+      (el) =>
+        !dialog.contains(el) &&
+        el.getAttribute("command")?.toLowerCase() === "show-modal" &&
+        el.getClientRects().length > 0,
+    ) ?? null
   );
-  return invokers.find((el) => el.getAttribute("command") === "show-modal") ?? invokers[0] ?? null;
 }

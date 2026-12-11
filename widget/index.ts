@@ -1,5 +1,5 @@
 import type { WidgetConfig } from "../src/widget/types.js";
-import { leaveModalThen } from "./dom.js";
+import { leaveModal, openModalAround } from "./dom.js";
 import { AssistantWidget, type OpenOptions } from "./ui.js";
 
 // The embed:
@@ -36,9 +36,6 @@ function boot(script: HTMLScriptElement): void {
   let widget: AssistantWidget | undefined;
   /** An open() that came before the widget was ready: the last one wins. A click keeps its trigger. */
   let queued: (OpenOptions & { trigger?: Element }) | undefined;
-  /** Opens from a clicked trigger, leaving the site's modal first if it's in one. */
-  const openFrom = (trigger: Element, prefill: string | undefined) =>
-    leaveModalThen(trigger, (opener) => widget?.open({ prefill, opener }));
 
   window.ClinicAssistant = {
     open(options = {}) {
@@ -65,9 +62,21 @@ function boot(script: HTMLScriptElement): void {
     if (!widget && href && !href.startsWith("#")) return;
     event.preventDefault();
     const prefill = trigger.getAttribute("data-assistant-prefill") ?? undefined;
-    // Before it's ready, the site's menu stays open: if the load fails, nothing vanishes.
-    if (widget) openFrom(trigger, prefill);
-    else queued = { prefill, trigger };
+    if (widget) {
+      widget.open({ prefill, opener: leaveModal(trigger) });
+      return;
+    }
+    // Before it's ready, the site's menu stays open, so a failed load closes nothing.
+    // If the visitor closes the menu while waiting, they've moved on: drop the open.
+    const pending = { prefill, trigger };
+    queued = pending;
+    openModalAround(trigger)?.addEventListener(
+      "close",
+      () => {
+        if (queued === pending) queued = undefined;
+      },
+      { once: true },
+    );
   };
   // Listening before the widget is ready, so an early click opens it once it is.
   document.addEventListener("click", onClick);
@@ -81,7 +90,7 @@ function boot(script: HTMLScriptElement): void {
       host.id = "clinic-assistant";
       document.body.append(host);
       widget = new AssistantWidget(config, api, host);
-      if (queued?.trigger) openFrom(queued.trigger, queued.prefill);
+      if (queued?.trigger) widget.open({ prefill: queued.prefill, opener: leaveModal(queued.trigger) });
       else if (queued) widget.open(queued);
       queued = undefined;
     } catch (error) {
