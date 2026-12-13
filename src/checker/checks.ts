@@ -333,7 +333,8 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   );
 
   // RFC 9309: a missing robots.txt (4xx) allows everything; an unreachable one
-  // (5xx, or 429 Too Many Requests) means crawlers assume the whole site is blocked.
+  // (5xx) means crawlers assume the whole site is blocked. 429 Too Many Requests
+  // is treated like 5xx, as Google's crawler does; the RFC itself groups it with 4xx.
   if (!site.robots || site.robots.status >= 500 || site.robots.status === 429) {
     const why = site.robots ? `returned HTTP ${site.robots.status}` : "couldn't be fetched";
     results.push(
