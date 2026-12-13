@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { practitionerLabel, practitionerName } from "../facts/labels.js";
+import { askButtonLabel } from "../handoff/copy.js";
 import type { PublicFactSheet } from "../facts/schema.js";
 import type { ChatMessage, ModelProvider, Usage } from "../model/provider.js";
 
@@ -150,10 +151,9 @@ const NO_BOOKING = "No booking buttons are shown with this reply, so don't menti
 // The handoff is a button the widget shows, so the model points to it instead
 // of offering to "pass it on" itself, which left visitors looking for a way to
 // accept (portfolio #74 follow-up).
-const ASK_BUTTON =
-  'An "Ask the front desk" button is shown under this reply. To pass the question on, tell the visitor to use that button.';
-const ASK_LINK =
-  'If the visitor wants to book, or the fact sheet turns out not to answer it, say they can use "Ask the front desk" under the message box.';
+// Built from the widget's own label, so the words always name the real button.
+const ASK_BUTTON = `An "${askButtonLabel}" button is shown under this reply. To pass the question on, tell the visitor to use that button.`;
+const ASK_LINK = `If the visitor wants to book, or the fact sheet turns out not to answer it, say they can use "${askButtonLabel}" under the message box.`;
 
 /** The reply passes the question to the front desk: nothing to book, and nothing the facts can answer. */
 export function isHandoff(tier: Exclude<Tier, "red-flag">, practitioners: PractitionerLink[], frontDesk: boolean): boolean {
