@@ -1,7 +1,9 @@
 // The agent-readiness checks (portfolio #84). They follow the Calgary niche
 // scan's method (portfolio docs/reports/calgary-niche-research.md, section 5):
 // static HTML only, read with regexes, so Upland's numbers compare with the
-// scan's. Pure functions: fetching is in ./fetch.ts.
+// scan's. One exception: FAQ schema also counts on the FAQ page the homepage
+// links to. The scan didn't record FAQ schema, so no comparison depends on it.
+// Pure functions: fetching is in ./fetch.ts.
 
 export type Status = "pass" | "fail" | "unknown";
 
@@ -165,6 +167,14 @@ export function jsonLdTypes(html: string): { types: string[]; invalid: number } 
   return { types, invalid };
 }
 
+/** The HTML with comments gone, so commented-out markup doesn't count. Scripts stay. */
+const stripComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, " ");
+
+const isFaqType = (t: string) => /FAQPage$/i.test(t);
+
+/** Whether a page's own JSON-LD marks up an FAQ. */
+export const hasFaqSchema = (html: string) => jsonLdTypes(stripComments(html)).types.some(isFaqType);
+
 /**
  * Whether robots.txt keeps a crawler off the whole site. Uses the group that
  * names the crawler, or the * group if none does (RFC 9309). Only a site-wide
@@ -206,7 +216,7 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   const html = site.home.html;
   const visible = visibleHtml(html);
   // Scripts kept (for JSON-LD, script sources and embeds), comments gone.
-  const uncommented = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const uncommented = stripComments(html);
   const results: CheckResult[] = [];
 
   results.push(
@@ -284,20 +294,20 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
       ? result("local-business", "LocalBusiness schema", "pass", `JSON-LD says what the business is: ${business}.${broken}`)
       : result("local-business", "LocalBusiness schema", "fail", `No LocalBusiness-type JSON-LD.${broken}`),
   );
-  const isFaq = (t: string) => /FAQPage$/i.test(t);
   const faqPage = site.faqPage;
-  const faqOnPage = faqPage !== null && jsonLdTypes(faqPage.html.replace(/<!--[\s\S]*?-->/g, " ")).types.some(isFaq);
+  const faqLd = faqPage && jsonLdTypes(stripComments(faqPage.html));
+  const faqBroken = faqLd && faqLd.invalid > 0 ? ` (${faqLd.invalid} JSON-LD block(s) on it didn't parse.)` : "";
   results.push(
-    types.some(isFaq)
+    types.some(isFaqType)
       ? result("faq-schema", "FAQ schema", "pass", "JSON-LD marks up an FAQ.")
-      : faqOnPage
+      : faqPage && faqLd?.types.some(isFaqType)
         ? result("faq-schema", "FAQ schema", "pass", `JSON-LD marks up the FAQ on ${faqPage.url}.`)
         : result(
             "faq-schema",
             "FAQ schema",
             "fail",
             faqPage
-              ? `No FAQPage JSON-LD on the homepage or ${faqPage.url}.`
+              ? `No FAQPage JSON-LD on the homepage or ${faqPage.url}.${faqBroken}`
               : "No FAQPage JSON-LD on the homepage, and no FAQ page linked.",
           ),
   );
@@ -372,7 +382,9 @@ export const siteHost = (url: string) => new URL(url).hostname.replace(/^www\./i
 export const findBookLinks = (html: string, base: string) => findLinks(html, base, /\bbook|appointment/i);
 
 /** Every FAQ link on the page, the same way: by its address or its words. */
-export const findFaqLinks = (html: string, base: string) => findLinks(html, base, /\bfaqs?\b|frequently[\s-]+asked/i);
+// Letters on either side rule out words like "faqtory"; - _ / and digits are separators.
+export const findFaqLinks = (html: string, base: string) =>
+  findLinks(html, base, /(?<![a-z])faqs?(?![a-z])|frequently[\s_-]+asked/i);
 
 function findLinks(html: string, base: string, match: RegExp): string[] {
   const found: string[] = [];

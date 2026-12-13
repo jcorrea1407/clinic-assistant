@@ -1,4 +1,4 @@
-import { bookingTool, findBookLinks, findFaqLinks, siteHost, type SiteSnapshot } from "./checks.js";
+import { bookingTool, findBookLinks, findFaqLinks, hasFaqSchema, siteHost, type SiteSnapshot } from "./checks.js";
 
 // Fetches what the checks read, the way the niche scan did: the homepage
 // (following redirects), /robots.txt, /llms.txt and the Book page the homepage
@@ -10,8 +10,8 @@ const USER_AGENT =
 const TIMEOUT_MS = 15_000;
 /** Book links tried before giving up, so one odd link doesn't hide the real one. */
 const MAX_BOOK_PAGES = 3;
-/** FAQ links tried before giving up. */
-const MAX_FAQ_PAGES = 2;
+/** FAQ links tried before giving up, as for Book links. */
+const MAX_FAQ_PAGES = 3;
 
 /**
  * Challenge pages that can come back with a 2xx status (SiteGround, Cloudflare).
@@ -79,22 +79,20 @@ async function fetchHome(input: string, fetchFn: Fetch) {
   }
 }
 
-export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<SiteSnapshot> {
-  const home = await fetchHome(input, fetchFn);
-  if (CHALLENGE.test(home.text) || ((home.status === 403 || home.status === 503) && /cloudflare|captcha/i.test(home.text))) {
-    throw new SiteUnreachableError(`${home.url} returned a bot check (HTTP ${home.status}), so it can't be scored.`);
-  }
-  if (home.status >= 400) throw new SiteUnreachableError(`${home.url} returned HTTP ${home.status}.`);
+/** Host and path, so www., http or https, a trailing slash and #fragments don't make one page look like two. */
+function samePage(a: string, b: string): boolean {
+  const key = (u: string) => `${siteHost(u)}${new URL(u).pathname.replace(/\/+$/, "")}`;
+  return key(a) === key(b);
+}
 
-  // robots.txt and llms.txt live at the root of the site the homepage ended up on.
-  const origin = new URL(home.url).origin;
-  const [robots, llms] = await Promise.all([optional(`${origin}/robots.txt`, fetchFn), optional(`${origin}/llms.txt`, fetchFn)]);
-
-  // Try the Book links in order (same-site first) until one shows a booking tool.
-  // An off-site link is judged by its address; only same-site pages are fetched.
+/**
+ * The Book links in order (same-site first) until one shows a booking tool.
+ * An off-site link is judged by its address; only same-site pages are fetched.
+ */
+async function findBookPage(homeUrl: string, homeHtml: string, fetchFn: Fetch): Promise<SiteSnapshot["bookPage"]> {
+  const host = siteHost(homeUrl);
   let bookPage: SiteSnapshot["bookPage"] = null;
-  const host = siteHost(home.url);
-  for (const link of findBookLinks(home.text, home.url).slice(0, MAX_BOOK_PAGES)) {
+  for (const link of findBookLinks(homeHtml, homeUrl).slice(0, MAX_BOOK_PAGES)) {
     let candidate: SiteSnapshot["bookPage"] = null;
     if (siteHost(link) === host) {
       const page = await optional(link, fetchFn);
@@ -105,23 +103,46 @@ export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<S
     }
     if (!candidate) continue;
     bookPage ??= candidate;
-    if (bookingTool(candidate.html)) {
-      bookPage = candidate;
-      break;
-    }
+    if (bookingTool(candidate.html)) return candidate;
   }
+  return bookPage;
+}
 
-  // The first same-site FAQ page that loads. An off-site FAQ isn't this site's
-  // markup, and a link back to the homepage (#faq) adds nothing.
+/**
+ * The same-site FAQ links in order until one has FAQPage markup; failing that,
+ * the first that loaded, so the report can name it. An off-site FAQ, or a link
+ * that lands back on the homepage (#faq, or a redirect), isn't this site's FAQ page.
+ */
+async function findFaqPage(homeUrl: string, homeHtml: string, fetchFn: Fetch): Promise<SiteSnapshot["faqPage"]> {
+  const host = siteHost(homeUrl);
+  const isOwnPage = (u: string) => siteHost(u) === host && !samePage(u, homeUrl);
   let faqPage: SiteSnapshot["faqPage"] = null;
-  const faqLinks = findFaqLinks(home.text, home.url).filter((u) => siteHost(u) === host && u !== home.url);
-  for (const link of faqLinks.slice(0, MAX_FAQ_PAGES)) {
+  for (const link of findFaqLinks(homeHtml, homeUrl).filter(isOwnPage).slice(0, MAX_FAQ_PAGES)) {
     const page = await optional(link, fetchFn);
-    if (page && page.status < 400) {
-      faqPage = { url: link, html: page.text };
-      break;
-    }
+    if (!page || page.status >= 400 || !isOwnPage(page.url)) continue;
+    const candidate = { url: link, html: page.text };
+    faqPage ??= candidate;
+    if (hasFaqSchema(page.text)) return candidate;
   }
+  return faqPage;
+}
+
+export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<SiteSnapshot> {
+  const home = await fetchHome(input, fetchFn);
+  if (CHALLENGE.test(home.text) || ((home.status === 403 || home.status === 503) && /cloudflare|captcha/i.test(home.text))) {
+    throw new SiteUnreachableError(`${home.url} returned a bot check (HTTP ${home.status}), so it can't be scored.`);
+  }
+  if (home.status >= 400) throw new SiteUnreachableError(`${home.url} returned HTTP ${home.status}.`);
+
+  // robots.txt and llms.txt live at the root of the site the homepage ended up on.
+  // The Book and FAQ pages don't depend on each other, so everything runs at once.
+  const origin = new URL(home.url).origin;
+  const [robots, llms, bookPage, faqPage] = await Promise.all([
+    optional(`${origin}/robots.txt`, fetchFn),
+    optional(`${origin}/llms.txt`, fetchFn),
+    findBookPage(home.url, home.text, fetchFn),
+    findFaqPage(home.url, home.text, fetchFn),
+  ]);
 
   return {
     url: home.url,

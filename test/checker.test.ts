@@ -109,6 +109,8 @@ describe("runChecks", () => {
     });
     const unmarked = check(good({ ...noFaqHome, ...faqPage("<details>Do I need a referral?</details>") }));
     expect(unmarked).toMatchObject({ status: "fail", reason: "No FAQPage JSON-LD on the homepage or https://good.example/faq." });
+    const broken = check(good({ ...noFaqHome, ...faqPage('<script type="application/ld+json">{"@type":"FAQPage",}</script>') }));
+    expect(broken.reason).toBe("No FAQPage JSON-LD on the homepage or https://good.example/faq. (1 JSON-LD block(s) on it didn't parse.)");
     // Commented-out markup doesn't count, as on the homepage.
     expect(check(good({ ...noFaqHome, ...faqPage(`<!-- ${ld({ "@type": "FAQPage" })} -->`) })).status).toBe("fail");
   });
@@ -154,11 +156,13 @@ describe("findFaqLinks", () => {
   it("finds FAQ links by address or words, and not other questions", () => {
     const html =
       '<a href="/faq">Help</a><a href="/patients">Frequently asked questions</a>' +
-      '<a href="/faqs/">FAQs</a><a href="/contact">Questions? Contact us</a><a href="/faqtory">x</a>';
+      '<a href="/faqs/">FAQs</a><a href="/contact">Questions? Contact us</a><a href="/faqtory">x</a>' +
+      '<a href="/patient_faqs/">Patient questions</a>';
     expect(findFaqLinks(html, "https://x.example/")).toEqual([
       "https://x.example/faq",
       "https://x.example/patients",
       "https://x.example/faqs/",
+      "https://x.example/patient_faqs/",
     ]);
   });
 });
@@ -261,6 +265,41 @@ describe("snapshot", () => {
     );
     // /faq-old is a 404, so /faq is next; other.example and #faq are never fetched.
     expect(site.faqPage).toEqual({ url: "https://good.example/faq", html: "faq page" });
+  });
+
+  it("keeps looking past an FAQ page without markup, and names the first one if none has it", async () => {
+    const marked = `<html>${ld({ "@type": "FAQPage" })}</html>`;
+    const html = GOOD_HOME.replace("</body>", '<a href="/blog/faq-orthotics">FAQ</a><a href="/faq">FAQ</a></body>');
+    const pages = { "https://good.example/": { body: html }, "https://good.example/blog/faq-orthotics": { body: "a post" } };
+    const found = await snapshot("https://good.example/", fakeFetch({ ...pages, "https://good.example/faq": { body: marked } }));
+    expect(found.faqPage?.url).toBe("https://good.example/faq");
+    const none = await snapshot("https://good.example/", fakeFetch({ ...pages, "https://good.example/faq": { body: "no markup" } }));
+    expect(none.faqPage?.url).toBe("https://good.example/blog/faq-orthotics");
+  });
+
+  it("never takes the homepage, or a page off the site, as the FAQ page", async () => {
+    const landed = (url: string, body: string) => {
+      const r = new Response(body, { status: 200 });
+      Object.defineProperty(r, "url", { value: url });
+      return r;
+    };
+    const homeHtml = GOOD_HOME.replace(
+      "</body>",
+      '<a href="#faq">FAQ</a><a href="https://www.good.example/#faq">FAQ</a><a href="/faqs">FAQ</a><a href="/faq">FAQ</a></body>',
+    );
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url = String(input);
+      // The site redirects / to /home, and /faqs to a help centre on another site.
+      if (url === "https://good.example/" || url === "https://www.good.example/") return landed("https://good.example/home", homeHtml);
+      if (url === "https://good.example/faqs") return landed("https://help.vendor.example/faq", ld({ "@type": "FAQPage" }));
+      if (url === "https://good.example/faq") return landed(url, "the real FAQ");
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+    const site = await snapshot("https://good.example/", fetchFn);
+    expect(site.url).toBe("https://good.example/home");
+    // #faq is /home itself, so it's dropped before fetching. www.good.example/#faq is
+    // fetched but lands on /home, and /faqs lands off the site: neither counts.
+    expect(site.faqPage).toEqual({ url: "https://good.example/faq", html: "the real FAQ" });
   });
 
   it("refuses a bot wall and an error page", async () => {
