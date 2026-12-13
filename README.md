@@ -215,6 +215,26 @@ Locally, put `ANTHROPIC_API_KEY` in `.env` (gitignored; never in `.env.example`,
 
 `npm test` never needs the key. `POST /api/chat` and `npm run try` do.
 
+### Agent-readiness checker
+
+`npm run check-site -- <url>` scores a website with the Calgary niche scan's checks (portfolio #84), and opens each pitch video. Add `--json` for the same as JSON. Like the scan, it reads static HTML only: the homepage, `/robots.txt`, `/llms.txt` and the Book page the homepage links to, fetched with a desktop browser user agent.
+
+| Check | Passes when |
+|---|---|
+| Viewport | the page has a viewport tag |
+| Page title | the `<title>` isn't empty |
+| Tap-to-call | there's a `tel:` link |
+| Current footer | the latest © year is this year or last. No year in the HTML is unknown, and left out of the score |
+| No old jQuery | jQuery 1.x isn't loaded |
+| No layout tables | the homepage has no `<table>` |
+| LocalBusiness schema | the JSON-LD has LocalBusiness or a subtype, such as MedicalClinic |
+| FAQ schema | the JSON-LD has FAQPage |
+| llms.txt | `/llms.txt` returns 200 and isn't an HTML page |
+| AI crawlers allowed | robots.txt doesn't block GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot or Google-Extended |
+| Real booking path | a known booking tool (Jane App, Cliniko and others) is on the homepage or the Book page. A contact form doesn't count |
+
+The score is passes out of the checks it could decide. A bot wall or an error page stops it with exit code 2, since the site can't be scored.
+
 ### Deploying
 
 Connect the GitHub repo in the Vercel dashboard (Framework Preset: Other). Every pull request then gets a preview deploy. `vercel.json` sets the build command to `npm run build`, so a bad config or fact sheet fails the deploy.
