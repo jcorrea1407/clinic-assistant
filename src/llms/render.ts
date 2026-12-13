@@ -1,4 +1,4 @@
-import { practitionerName } from "../facts/labels.js";
+import { practitionerLabel, practitionerName } from "../facts/labels.js";
 import type { PublicFactSheet } from "../facts/schema.js";
 
 // Renders a client's llms.txt (https://llmstxt.org) from its public fact sheet
@@ -31,7 +31,7 @@ function md(value: string): string {
   return value
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/[\\`*_[\]<>#|]/g, (c) => `\\${c}`)
+    .replace(/[\\`*_~[\]<>#|]/g, (c) => `\\${c}`)
     .replace(/&(?=#?\w+;)/g, "\\&");
 }
 
@@ -42,11 +42,11 @@ function block(value: string): string {
     .replace(/^([-+=])/, "\\$1");
 }
 
-/** One field as a sentence, so two fields never run together. */
-function sentence(value: string): string {
-  const s = md(value);
-  return /[.?!:]$/.test(s) ? s : `${s}.`;
-}
+/** Already-escaped text ended as a sentence, so two fields never run together. */
+const end = (s: string) => (/[.?!:]$/.test(s) ? s : `${s}.`);
+
+/** One field as a sentence. */
+const sentence = (value: string) => end(md(value));
 
 /** encodeURIComponent leaves ( and ) alone, but either can end a Markdown link. */
 const URL_ESCAPES: Record<string, string> = { "(": "%28", ")": "%29", "<": "%3C", ">": "%3E" };
@@ -89,7 +89,7 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
 
   out.push(`# ${md(facts.clinic)}`, "");
   const services = fact("services");
-  if (services) out.push(`> ${md(services)}`, "");
+  if (services) out.push(`> ${block(services)}`, "");
   const notice = fact("concept-notice");
   if (notice) out.push(block(notice), "");
 
@@ -103,7 +103,9 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
       // A price's name usually says its length already ("… (60 min)", "60-min").
       const says = f.minutes !== null && new RegExp(`(?<!\\d)${f.minutes}\\s?-?min`, "i").test(f.name);
       const minutes = f.minutes === null || says ? "" : ` (${f.minutes} minutes)`;
-      out.push(`- ${md(f.name)}: ${md(f.value)}${minutes}${source(f)}`);
+      const cited = source(f);
+      const value = `${md(f.value)}${minutes}`;
+      out.push(`- ${md(f.name)}: ${cited ? end(value) : value}${cited}`);
     }
     out.push("");
   }
@@ -115,12 +117,12 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
     const who = concern.whoTreats
       .map((slug) => practitioners.get(slug))
       .filter((p) => p !== undefined)
-      .map((p) => `${practitionerName(p)} (${p.displayTitle})`);
+      .map((p) => practitionerLabel(p));
     out.push(
       `- ${titled(concern.name, page(site?.concernPath ?? "", concern.slug))}: ${sentence(concern.summary)}` +
         ` Common examples: ${sentence(concern.commonExamples)}` +
         ` Start with: ${sentence(concern.startWith)}` +
-        ` Who treats it: ${md(who.join(", "))}.`,
+        ` Who treats it: ${md(who.join("; "))}.`,
     );
   }
   out.push("");
@@ -139,6 +141,11 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
     for (const q of c.faq) out.push(`- ${md(q.name)} ${sentence(q.answer)}${source(q)}`);
     out.push("");
   }
+
+  // Concerns can point here ("see the red-flag triggers"), so the file must carry them.
+  out.push("## Red-flag triggers", "");
+  for (const t of c.redFlagTriggers) out.push(`- ${md(t.name)}: ${sentence(t.examplePhrases)}${source(t)}`);
+  out.push("");
 
   return out.join("\n");
 }

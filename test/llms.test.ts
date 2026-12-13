@@ -12,7 +12,7 @@ const text = renderLlmsTxt(facts, site);
 
 /** The words of the fixed text the renderer adds around fact-sheet values. */
 const LABEL_WORDS = new Set(
-  "Concerns Practitioners FAQ Common examples Start with Who treats it Languages Source minutes".split(" "),
+  "Red flag triggers Concerns Practitioners FAQ Common examples Start with Who treats it Languages Source minutes".split(" "),
 );
 
 /** Markdown escapes undone, so a rendered value can be compared with the sheet. */
@@ -34,6 +34,7 @@ describe("llms.txt", () => {
       "## Concerns",
       "## Practitioners",
       "## FAQ",
+      "## Red-flag triggers",
     ]);
     // Only one H1, and nothing deeper than H2.
     expect(text.match(/^# /gm)).toHaveLength(1);
@@ -58,6 +59,7 @@ describe("llms.txt", () => {
     for (const x of c.concerns) [x.name, x.summary, x.commonExamples, x.startWith].forEach(add);
     for (const p of c.practitioners) [practitionerName(p), p.displayTitle, p.areasOfPractice, p.bio, p.languages].forEach(add);
     for (const q of c.faq) [q.name, q.answer, q.sourceTitle].forEach(add);
+    for (const t of c.redFlagTriggers) [t.name, t.examplePhrases, t.sourceTitle].forEach(add);
 
     // Links are checked separately; strip their targets before comparing words.
     const words = plain(text.replace(/\]\([^)]*\)/g, "]")).split(/[^\p{L}\p{N}'’]+/u).filter(Boolean);
@@ -140,6 +142,19 @@ describe("llms.txt", () => {
     const sheet = structuredClone(factSheet);
     sheet.collections.concerns[0]!.commonExamples = "Low back pain, whiplash";
     expect(renderLlmsTxt(parseFactSheet(sheet), site)).toContain("Common examples: Low back pain, whiplash. Start with:");
+  });
+
+  it("lists the red-flag triggers a concern can point to", () => {
+    for (const t of facts.collections.redFlagTriggers) expect(plain(text)).toContain(`- ${t.name}: ${t.examplePhrases}`);
+  });
+
+  it("ends a fact's value before its source, and escapes a leading code fence", () => {
+    const sheet = structuredClone(factSheet);
+    const notice = sheet.collections.clinicFacts.find((f) => f.slug === "concept-notice")!;
+    notice.value = "~~~ Concept only";
+    const out = renderLlmsTxt(parseFactSheet(sheet), site);
+    expect(out).toContain("\n\\~\\~\\~ Concept only\n");
+    expect(out).toMatch(/GST-exempt\. Source: \[/);
   });
 
   it("is UTF-8 and under 100 KB", () => {

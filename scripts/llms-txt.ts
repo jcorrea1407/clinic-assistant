@@ -17,6 +17,11 @@ try {
 const args = process.argv.slice(2);
 const live = args.includes("--live");
 const id = args.find((a) => !a.startsWith("--"));
+const unknown = args.filter((a) => a !== "--live" && a !== id);
+if (unknown.length > 0) {
+  console.error(`Unknown argument(s): ${unknown.join(" ")}. Usage: npm run llms -- <client> [--live]`);
+  process.exit(1);
+}
 
 const clients = await loadAllClients();
 const client = clients.find((c) => c.config.id === id);
@@ -39,7 +44,15 @@ if (live) {
   facts = current.facts;
 }
 
-const text = renderLlmsTxt(facts, client.config.site);
+const site = client.config.site;
+if (site && new URL(site.url).hostname.endsWith(".webflow.io")) {
+  console.warn(`Note: links point at ${site.url}, a webflow.io staging address. Change site.url before uploading to a live site.`);
+}
+if (!live && client.config.facts.kind === "webflow") {
+  console.warn("Note: written from the bundled fact sheet, which can drift from the CMS. Use --live for the file you upload.");
+}
+
+const text = renderLlmsTxt(facts, site);
 const bytes = Buffer.byteLength(text, "utf8");
 if (bytes > MAX_BYTES) {
   console.error(`llms.txt is ${bytes} bytes, over the ${MAX_BYTES} limit. Nothing was written.`);
