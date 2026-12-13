@@ -1,4 +1,4 @@
-import { findBookLink, type SiteSnapshot } from "./checks.js";
+import { bookingTool, findBookLinks, siteHost, type SiteSnapshot } from "./checks.js";
 
 // Fetches what the checks read, the way the niche scan did: the homepage
 // (following redirects), /robots.txt, /llms.txt and the Book page the homepage
@@ -7,6 +7,11 @@ import { findBookLink, type SiteSnapshot } from "./checks.js";
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const TIMEOUT_MS = 15_000;
+/** Book links tried before giving up, so one odd link doesn't hide the real one. */
+const MAX_BOOK_PAGES = 3;
+
+/** Challenge pages that come back with a 2xx status (SiteGround, Cloudflare). */
+const CHALLENGE = /sgcaptcha|\/cdn-cgi\/challenge-platform|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required! \| Cloudflare/i;
 
 export class SiteUnreachableError extends Error {
   override name = "SiteUnreachableError";
@@ -37,34 +42,65 @@ async function optional(url: string, fetchFn: Fetch) {
   }
 }
 
-export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<SiteSnapshot> {
-  const start = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
-
-  let home;
+function parseInput(input: string): { url: URL; schemeGiven: boolean } {
+  const schemeGiven = /^https?:\/\//i.test(input);
   try {
-    home = await get(start.href, fetchFn);
+    const url = new URL(schemeGiven ? input : `https://${input}`);
+    if (!url.hostname.includes(".")) throw new Error("no dot in the host");
+    return { url, schemeGiven };
+  } catch {
+    throw new SiteUnreachableError(`"${input}" isn't a website address. Try something like example.com.`);
+  }
+}
+
+async function fetchHome(input: string, fetchFn: Fetch) {
+  const { url, schemeGiven } = parseInput(input);
+  try {
+    return await get(url.href, fetchFn);
   } catch (error) {
-    throw new SiteUnreachableError(`Couldn't reach ${start.href}: ${error instanceof Error ? error.message : error}`);
-  }
-  if (home.status === 403 || home.status === 503) {
-    if (/cloudflare|challenge|captcha/i.test(home.text)) {
-      throw new SiteUnreachableError(`${start.href} returned a bot check (HTTP ${home.status}), so it can't be scored.`);
+    // Small-business sites without a certificate only answer on http.
+    if (!schemeGiven) {
+      const plain = new URL(url.href);
+      plain.protocol = "http:";
+      try {
+        return await get(plain.href, fetchFn);
+      } catch {
+        // Report the https failure below.
+      }
     }
+    throw new SiteUnreachableError(`Couldn't reach ${url.href}: ${error instanceof Error ? error.message : error}`);
   }
-  if (home.status >= 400) throw new SiteUnreachableError(`${start.href} returned HTTP ${home.status}.`);
+}
+
+export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<SiteSnapshot> {
+  const home = await fetchHome(input, fetchFn);
+  if (CHALLENGE.test(home.text) || ((home.status === 403 || home.status === 503) && /cloudflare|captcha/i.test(home.text))) {
+    throw new SiteUnreachableError(`${home.url} returned a bot check (HTTP ${home.status}), so it can't be scored.`);
+  }
+  if (home.status >= 400) throw new SiteUnreachableError(`${home.url} returned HTTP ${home.status}.`);
 
   // robots.txt and llms.txt live at the root of the site the homepage ended up on.
   const origin = new URL(home.url).origin;
   const [robots, llms] = await Promise.all([optional(`${origin}/robots.txt`, fetchFn), optional(`${origin}/llms.txt`, fetchFn)]);
 
-  const bookUrl = findBookLink(home.text, home.url);
-  let bookPage = null;
-  // An off-site booking link is checked as it is; only a same-site page is fetched.
-  if (bookUrl && new URL(bookUrl).origin === origin) {
-    const page = await optional(bookUrl, fetchFn);
-    if (page && page.status < 400) bookPage = { url: bookUrl, html: page.text };
-  } else if (bookUrl) {
-    bookPage = { url: bookUrl, html: bookUrl };
+  // Try the Book links in order (same-site first) until one shows a booking tool.
+  // An off-site link is judged by its address; only same-site pages are fetched.
+  let bookPage: SiteSnapshot["bookPage"] = null;
+  const host = siteHost(home.url);
+  for (const link of findBookLinks(home.text, home.url).slice(0, MAX_BOOK_PAGES)) {
+    let candidate: SiteSnapshot["bookPage"] = null;
+    if (siteHost(link) === host) {
+      const page = await optional(link, fetchFn);
+      if (page && page.status < 400) candidate = { url: link, html: page.text };
+    } else {
+      candidate = { url: link, html: link };
+    }
+    if (!candidate) continue;
+    bookPage ??= candidate;
+    if (bookingTool(candidate.html)) {
+      bookPage = candidate;
+      break;
+    }
   }
 
   return {

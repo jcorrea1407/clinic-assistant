@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksCrawler, findBookLink, jsonLdTypes, runChecks, score, type SiteSnapshot } from "../src/checker/checks.js";
+import { blocksCrawler, findBookLinks, jsonLdTypes, runChecks, score, type SiteSnapshot } from "../src/checker/checks.js";
 import { SiteUnreachableError, snapshot } from "../src/checker/fetch.js";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
@@ -124,12 +124,50 @@ describe("jsonLdTypes", () => {
   });
 });
 
-describe("findBookLink", () => {
-  it("finds a Book or Appointment link and resolves it", () => {
-    expect(findBookLink('<a href="/about">About</a><a href="/visit"><span>Book an appointment</span></a>', "https://x.example/")).toBe(
-      "https://x.example/visit",
-    );
-    expect(findBookLink('<a href="mailto:a@b.c">Book by email</a>', "https://x.example/")).toBeNull();
+describe("findBookLinks", () => {
+  it("finds Book or Appointment links, resolves them, and puts same-site ones first", () => {
+    const html =
+      '<a href="https://google.com/reserve">Book</a><a href="/about">About</a>' +
+      '<a href="http://x.example/visit#top"><span>Book an appointment</span></a><a href="mailto:a@b.c">Book by email</a>';
+    expect(findBookLinks(html, "https://www.x.example/")).toEqual(["http://x.example/visit", "https://google.com/reserve"]);
+  });
+});
+
+describe("review fixes", () => {
+  it("finds jQuery 1.x in a CDN folder or a WordPress query string, not in a comment", () => {
+    const cdn = '<script src="https://ajax.googleapis.com/ajax/libs/jquery/1.11.1/jquery.min.js"></script>';
+    const wp = "<script src='/wp-includes/js/jquery/jquery.js?ver=1.12.4-wp'></script>";
+    const commented = '<!-- <script src="/js/jquery-1.8.0.js"></script> -->';
+    expect(statusOf(good(home(GOOD_HOME.replace("</head>", `${cdn}</head>`))), "jquery")).toBe("fail");
+    expect(statusOf(good(home(GOOD_HOME.replace("</head>", `${wp}</head>`))), "jquery")).toBe("fail");
+    expect(statusOf(good(home(GOOD_HOME.replace("</head>", `${commented}</head>`))), "jquery")).toBe("pass");
+  });
+
+  it("counts any common LocalBusiness subtype", () => {
+    const plumber = GOOD_HOME.replace('"MedicalClinic"', '"Plumber"');
+    expect(statusOf(good(home(plumber)), "local-business")).toBe("pass");
+  });
+
+  it("treats Disallow: /* as a site-wide block", () => {
+    expect(blocksCrawler("User-agent: GPTBot\nDisallow: /*\n", "GPTBot")).toBe(true);
+  });
+
+  it("leaves an unreadable robots.txt unscored", () => {
+    expect(statusOf(good({ robots: { status: 503, text: "" } }), "ai-crawlers")).toBe("unknown");
+    expect(statusOf(good({ robots: null }), "ai-crawlers")).toBe("unknown");
+  });
+
+  it("ignores a commented-out viewport and an svg title in the body", () => {
+    const html = GOOD_HOME.replace(/<meta name="viewport"[^>]*>/, (m) => `<!-- ${m} -->`)
+      .replace(/<title>.*<\/title>/, "")
+      .replace("<body>", "<body><svg><title>Logo</title></svg>");
+    expect(statusOf(good(home(html)), "viewport")).toBe("fail");
+    expect(statusOf(good(home(html)), "title")).toBe("fail");
+  });
+
+  it("explains an llms.txt that's really an HTML page", () => {
+    const r = runChecks(good({ llms: { status: 200, contentType: "text/html", text: "<!doctype html>" } }), NOW);
+    expect(r.find((x) => x.id === "llms")!.reason).toMatch(/HTML page/);
   });
 });
 
@@ -161,5 +199,33 @@ describe("snapshot", () => {
       SiteUnreachableError,
     );
     await expect(snapshot("https://gone.example/", fakeFetch({}))).rejects.toThrow(/HTTP 404/);
+  });
+
+  it("refuses a challenge page served with a 2xx status", async () => {
+    const sg = '<meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2F">';
+    await expect(snapshot("https://sg.example/", fakeFetch({ "https://sg.example/": { status: 202, body: sg } }))).rejects.toThrow(/bot check/);
+  });
+
+  it("tries the next Book link when the first has no booking tool, matching www and http", async () => {
+    const homeHtml = '<a href="/blog/when-to-book">Blog</a><a href="http://clinic.example/book">Book</a>';
+    const site = await snapshot(
+      "https://www.clinic.example/",
+      fakeFetch({
+        "https://www.clinic.example/": { body: homeHtml },
+        "https://www.clinic.example/blog/when-to-book": { body: "<p>Tips</p>" },
+        "http://clinic.example/book": { body: '<iframe src="https://clinic.cliniko.com/bookings"></iframe>' },
+      }),
+    );
+    expect(site.bookPage?.url).toBe("http://clinic.example/book");
+  });
+
+  it("falls back to http when no scheme is given, and refuses a bad address", async () => {
+    const httpOnly = (async (input: string | URL | Request) => {
+      if (String(input).startsWith("https:")) throw new TypeError("fetch failed");
+      return new Response(GOOD_HOME, { status: 200, headers: { "content-type": "text/html" } });
+    }) as typeof fetch;
+    expect((await snapshot("old.example", httpOnly)).url).toBe("http://old.example/");
+    await expect(snapshot("https://old.example", httpOnly)).rejects.toThrow(SiteUnreachableError);
+    await expect(snapshot("clinic .ca", httpOnly)).rejects.toThrow(/isn't a website address/);
   });
 });

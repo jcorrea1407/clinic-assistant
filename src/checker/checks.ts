@@ -44,28 +44,71 @@ export const BOOKING_TOOLS: Record<string, RegExp> = {
 /** Crawlers that fetch pages for AI answers and training. Blocking any of these fails the check. */
 export const AI_CRAWLERS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "PerplexityBot", "Google-Extended"];
 
-/** LocalBusiness and the subtypes a clinic, contractor or tour operator would use. */
+/**
+ * LocalBusiness and its schema.org subtypes (schema.org/LocalBusiness, "More
+ * specific Types", two levels down), plus the medical types a clinic uses.
+ */
 const LOCAL_BUSINESS_TYPES = new Set(
   [
     "LocalBusiness",
+    // Health and beauty, and medical
     "MedicalBusiness",
     "MedicalClinic",
+    "MedicalOrganization",
     "Physiotherapy",
     "Physician",
     "Dentist",
     "Optician",
+    "Pharmacy",
+    "DiagnosticLab",
+    "VeterinaryCare",
     "HealthAndBeautyBusiness",
     "DaySpa",
     "HealthClub",
+    "BeautySalon",
+    "HairSalon",
+    "NailSalon",
+    "TattooParlor",
+    // Home and construction
     "HomeAndConstructionBusiness",
     "RoofingContractor",
     "GeneralContractor",
-    "ProfessionalService",
-    "TravelAgency",
+    "Electrician",
+    "Plumber",
+    "HVACBusiness",
+    "HousePainter",
+    "Locksmith",
+    "MovingCompany",
+    // Sports, travel and entertainment
     "SportsActivityLocation",
+    "ExerciseGym",
+    "SportsClub",
+    "TravelAgency",
     "TouristInformationCenter",
+    "EntertainmentBusiness",
+    "LodgingBusiness",
+    "Hotel",
+    "Campground",
+    // Other common local businesses
+    "ProfessionalService",
+    "LegalService",
+    "Attorney",
+    "AccountingService",
+    "FinancialService",
+    "InsuranceAgency",
+    "RealEstateAgent",
+    "AutomotiveBusiness",
+    "AutoRepair",
+    "ChildCare",
+    "EmergencyService",
+    "FoodEstablishment",
+    "Restaurant",
+    "Store",
   ].map((t) => t.toLowerCase()),
 );
+
+/** Paths that mean "the whole site" in robots.txt. */
+const SITE_WIDE = new Set(["/", "/*", "*"]);
 
 /** The page with scripts, styles and comments removed, so CSS licence years and code don't count. */
 function visibleHtml(html: string): string {
@@ -138,7 +181,7 @@ export function blocksCrawler(robots: string, agent: string): boolean {
   const named = groups.filter((g) => g.agents.includes(agent.toLowerCase()));
   const applies = named.length > 0 ? named : groups.filter((g) => g.agents.includes("*"));
   const rules = applies.flatMap((g) => g.rules);
-  return rules.some((r) => !r.allow && r.path === "/") && !rules.some((r) => r.allow && r.path === "/");
+  return rules.some((r) => !r.allow && SITE_WIDE.has(r.path)) && !rules.some((r) => r.allow && SITE_WIDE.has(r.path));
 }
 
 const result = (id: string, name: string, status: Status, reason: string): CheckResult => ({ id, name, status, reason });
@@ -149,12 +192,14 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   const results: CheckResult[] = [];
 
   results.push(
-    /<meta\b[^>]*name\s*=\s*["']?viewport/i.test(html)
+    /<meta\b[^>]*name\s*=\s*["']?viewport/i.test(visible)
       ? result("viewport", "Viewport", "pass", "Has a viewport tag, so phones get the mobile layout.")
       : result("viewport", "Viewport", "fail", "No viewport tag: phones show the desktop page shrunk down."),
   );
 
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]?.trim() ?? "";
+  // The document's own title: in the head, not an <svg><title> in the body.
+  const head = visible.split(/<\/head>|<body\b/i)[0]!;
+  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1]?.trim() ?? "";
   results.push(
     title
       ? result("title", "Page title", "pass", `Title: "${title.replace(/\s+/g, " ").slice(0, 80)}".`)
@@ -184,10 +229,19 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
     );
   }
 
-  const jquery = /jquery[.-]?(1\.\d+(?:\.\d+)?)(?:\.min)?\.js/i.exec(html);
+  // The version can be in the file name (jquery-1.11.1.min.js), a CDN folder
+  // (/jquery/1.11.1/jquery.min.js) or a WordPress query string (jquery.js?ver=1.12.4-wp).
+  const uncommented = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const sources = [...uncommented.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]!);
+  const jqueryVersion = sources
+    .filter((src) => /jquery/i.test(src) && !/jquery[.-]?(?:migrate|ui)/i.test(src))
+    .map((src) => /jquery[.-](1\.\d+(?:\.\d+)?)|\/jquery\/(1\.\d+(?:\.\d+)?)\/|[?&]ver=(1\.\d+(?:\.\d+)?)/i.exec(src))
+    .find((m) => m !== null)
+    ?.slice(1)
+    .find(Boolean);
   results.push(
-    jquery
-      ? result("jquery", "No old jQuery", "fail", `Loads jQuery ${jquery[1]}, from before 2016.`)
+    jqueryVersion
+      ? result("jquery", "No old jQuery", "fail", `Loads jQuery ${jqueryVersion}, a version from 2016 or earlier.`)
       : result("jquery", "No old jQuery", "pass", "Doesn't load jQuery 1.x."),
   );
 
@@ -222,13 +276,25 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   results.push(
     llmsIsText
       ? result("llms", "llms.txt", "pass", `Serves /llms.txt (${Buffer.byteLength(llms!.text, "utf8")} bytes).`)
-      : result("llms", "llms.txt", "fail", `No /llms.txt${llms ? ` (HTTP ${llms.status})` : ""}.`),
+      : result(
+          "llms",
+          "llms.txt",
+          "fail",
+          llms?.status === 200
+            ? "/llms.txt returns an HTML page or nothing, not a text file."
+            : `No /llms.txt${llms ? ` (HTTP ${llms.status})` : ""}.`,
+        ),
   );
 
-  if (!site.robots || site.robots.status !== 200) {
+  // RFC 9309: a missing robots.txt (4xx) allows everything; an unreachable one
+  // (5xx) means crawlers assume the whole site is blocked.
+  if (!site.robots || site.robots.status >= 500) {
+    const why = site.robots ? `returned HTTP ${site.robots.status}` : "couldn't be fetched";
     results.push(
-      result("ai-crawlers", "AI crawlers allowed", "pass", "No robots.txt, so nothing is blocked."),
+      result("ai-crawlers", "AI crawlers allowed", "unknown", `robots.txt ${why}, so crawlers may treat the site as blocked.`),
     );
+  } else if (site.robots.status >= 400) {
+    results.push(result("ai-crawlers", "AI crawlers allowed", "pass", "No robots.txt, so nothing is blocked."));
   } else {
     const blocked = AI_CRAWLERS.filter((a) => blocksCrawler(site.robots!.text, a));
     results.push(
@@ -238,8 +304,7 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
     );
   }
 
-  const pages = [html, site.bookPage?.html ?? ""];
-  const tool = Object.entries(BOOKING_TOOLS).find(([, re]) => pages.some((p) => re.test(p)))?.[0];
+  const tool = bookingTool(html) ?? (site.bookPage ? bookingTool(site.bookPage.html) : undefined);
   results.push(
     tool
       ? result("booking", "Real booking path", "pass", `Books online through ${tool}.`)
@@ -261,18 +326,30 @@ export function score(results: CheckResult[]): { passed: number; scored: number 
   return { passed: scored.filter((r) => r.status === "pass").length, scored: scored.length };
 }
 
-/** The first same-site link to a Book or Appointment page, or an off-site booking link. */
-export function findBookLink(html: string, base: string): string | null {
-  for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+/** The host without a leading www., so www.clinic.ca and clinic.ca count as one site. */
+export const siteHost = (url: string) => new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
+
+/**
+ * Every Book or Appointment link on the page, resolved and de-duplicated, with
+ * same-site pages first (by host, ignoring www. and http or https).
+ */
+export function findBookLinks(html: string, base: string): string[] {
+  const found: string[] = [];
+  for (const m of visibleHtml(html).matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
     const [, href, label] = m;
     const words = `${href} ${label!.replace(/<[^>]+>/g, " ")}`;
     if (!/\bbook|appointment/i.test(words)) continue;
     try {
       const url = new URL(href!, base);
-      if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+      url.hash = "";
+      if ((url.protocol === "https:" || url.protocol === "http:") && !found.includes(url.href)) found.push(url.href);
     } catch {
       // Not a URL; try the next link.
     }
   }
-  return null;
+  const home = siteHost(base);
+  return [...found.filter((u) => siteHost(u) === home), ...found.filter((u) => siteHost(u) !== home)];
 }
+
+/** The booking tool a page (or a booking URL) shows, if any. */
+export const bookingTool = (html: string) => Object.entries(BOOKING_TOOLS).find(([, re]) => re.test(html))?.[0];
