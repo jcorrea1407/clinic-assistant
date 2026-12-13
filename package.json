@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "try": "tsx scripts/try.ts",
     "llms": "tsx scripts/llms-txt.ts",
+    "check-site": "tsx scripts/check-site.ts",
     "eval": "tsx eval/run.ts",
     "eval:summary": "tsx eval/summarize.ts"
   },
