@@ -22,7 +22,7 @@ describe("a red flag", () => {
     const events = await turn(provider, [{ role: "user", content: "I have chest pain" }]);
 
     expect(events).toEqual([
-      { type: "tier", tier: "red-flag", practitioners: [] },
+      { type: "tier", tier: "red-flag", practitioners: [], handoff: false },
       { type: "text", text: redFlag },
       { type: "done", ended: true },
     ]);
@@ -71,6 +71,7 @@ describe("a concern", () => {
             firstVisit: { price: "$140", minutes: 60 },
           },
         ],
+        handoff: false,
       },
       { type: "text", text: "You can " },
       { type: "text", text: "see…" },
@@ -101,10 +102,11 @@ describe("an advice request", () => {
     expect(calls.stream[0]!.note).toMatch(/asks for treatment advice\. Decline/);
   });
 
-  it("offers the front desk, and says no buttons are shown, when no concern fits", async () => {
+  it("shows the Ask the front desk button, and tells the model to point to it, when no concern fits", async () => {
     const { provider, calls } = fakeProvider({ classify: classified("advice-request") });
-    await turn(provider, [{ role: "user", content: "Should I take ibuprofen?" }]);
-    expect(calls.stream[0]!.note).toContain("offer to pass a question to the front desk");
+    const events = await turn(provider, [{ role: "user", content: "Should I take ibuprofen?" }]);
+    expect(events[0]).toMatchObject({ type: "tier", practitioners: [], handoff: true });
+    expect(calls.stream[0]!.note).toContain('An "Ask the front desk" button is shown under this reply');
     expect(calls.stream[0]!.note).toContain("No booking buttons are shown");
   });
 });
@@ -113,10 +115,62 @@ describe("a question", () => {
   it("gets no practitioner buttons", async () => {
     const { provider, calls } = fakeProvider({ classify: classified("question", "back-and-neck") });
     const events = await turn(provider);
-    expect(events[0]).toEqual({ type: "tier", tier: "question", practitioners: [] });
+    expect(events[0]).toEqual({ type: "tier", tier: "question", practitioners: [], handoff: false });
     expect(calls.stream[0]!.note).toContain("Answer it from the fact sheet only");
     // Otherwise the model points the visitor to buttons that aren't there.
     expect(calls.stream[0]!.note).toContain("No booking buttons are shown");
+  });
+});
+
+describe("the front-desk handoff", () => {
+  const tierOf = async (c: ReturnType<typeof classified>) => {
+    const { provider, calls } = fakeProvider({ classify: c, reply: ["Ok."] });
+    const events = await turn(provider);
+    return { tier: events[0], note: calls.stream[0]!.note, done: events.at(-1) };
+  };
+
+  it("is off for a question the facts answer, and the note points to the link under the box", async () => {
+    const { tier, note, done } = await tierOf(classified("question", null, "hours"));
+    expect(tier).toMatchObject({ handoff: false });
+    expect(note).toContain("Answer it from the fact sheet only");
+    expect(note).toContain('"Ask the front desk" under the message box');
+    expect(done).toEqual({ type: "done", ended: false, topic: "hours" });
+  });
+
+  it("is on when the classifier says the question goes to the front desk", async () => {
+    const { tier, note } = await tierOf(classified("question", null, null, true));
+    expect(tier).toMatchObject({ handoff: true });
+    expect(note).toContain("question for the front desk");
+    expect(note).toContain('An "Ask the front desk" button is shown under this reply');
+  });
+
+  it("stays off for a question with no topic that isn't for the front desk (a greeting, a practitioner question)", async () => {
+    const { tier, note } = await tierOf(classified("question", null, null, false));
+    expect(tier).toMatchObject({ handoff: false });
+    expect(note).toContain("Answer it from the fact sheet only");
+  });
+
+  it("drops the source label when a question with a topic is handed off", async () => {
+    const { tier, done } = await tierOf(classified("question", null, "car-accidents", true));
+    expect(tier).toMatchObject({ handoff: true });
+    expect(done).toEqual({ type: "done", ended: false });
+  });
+
+  it("is a classifier field that reads as false when missing or bad", () => {
+    const schema = classificationSchema(facts);
+    expect(schema.parse({ tier: "question", concern: null, topic: null }).frontDesk).toBe(false);
+    expect(schema.parse({ tier: "question", concern: null, topic: null, frontDesk: "yes" }).frontDesk).toBe(false);
+    expect(schema.parse({ tier: "question", concern: null, topic: null, frontDesk: true }).frontDesk).toBe(true);
+  });
+
+  it("is on for a concern that matches nothing, and off when there are practitioners to book", async () => {
+    expect((await tierOf(classified("concern"))).tier).toMatchObject({ handoff: true });
+    expect((await tierOf(classified("concern", "back-and-neck"))).tier).toMatchObject({ handoff: false });
+    expect((await tierOf(classified("advice-request", "sports-injuries"))).tier).toMatchObject({ handoff: false });
+  });
+
+  it("is asked for in the classify note", () => {
+    expect(classifyNote(facts)).toContain('"frontDesk": true | false');
   });
 });
 
@@ -245,7 +299,12 @@ describe("the source topic", () => {
 describe("the classification schema", () => {
   it("keeps a concern slug from the fact sheet", () => {
     const schema = classificationSchema(facts);
-    expect(schema.safeParse({ tier: "concern", concern: "back-and-neck" }).data).toEqual({ tier: "concern", concern: "back-and-neck", topic: null });
+    expect(schema.safeParse({ tier: "concern", concern: "back-and-neck" }).data).toEqual({
+      tier: "concern",
+      concern: "back-and-neck",
+      topic: null,
+      frontDesk: false,
+    });
   });
 
   it.each([
@@ -253,7 +312,7 @@ describe("the classification schema", () => {
     ["no concern key", { tier: "red-flag" }],
     ["the note's placeholder", { tier: "red-flag", concern: "<slug>" }],
   ])("keeps a red flag when the concern is %s, and drops the concern", (_name, output) => {
-    expect(classificationSchema(facts).parse(output)).toEqual({ tier: "red-flag", concern: null, topic: null });
+    expect(classificationSchema(facts).parse(output)).toEqual({ tier: "red-flag", concern: null, topic: null, frontDesk: false });
   });
 
   it("keeps a known topic and drops an unknown or site-only one", () => {

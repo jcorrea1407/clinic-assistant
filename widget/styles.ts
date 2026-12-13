@@ -330,6 +330,7 @@ dialog.panel header { padding-top: 16px; }
 
 .link { font-weight: 500; font-size: 15px; line-height: 22px; text-align: left; }
 .link-body { font-size: 16px; line-height: 24px; text-align: left; }
+[data-ended] .assistant .link-body { display: none; }
 
 /* Red flag: fixed text on charcoal, never animated in. */
 .red-flag {

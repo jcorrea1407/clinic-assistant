@@ -215,6 +215,19 @@ Locally, put `ANTHROPIC_API_KEY` in `.env` (gitignored; never in `.env.example`,
 
 `npm test` never needs the key. `POST /api/chat` and `npm run try` do.
 
+### llms.txt
+
+`npm run llms -- upland` writes `out/upland/llms.txt` from the bundled fact sheet; add `--live` to read the Webflow CMS instead (needs the client's token, and writes nothing if the CMS can't be read). Every sentence in the file comes from a fact-sheet field, and internal notes and site-only facts never reach it. Links to concern and practitioner pages come from the client's `site` config; without it, the file is text only. The script refuses to write a file over 100 KB.
+
+Webflow only accepts an uploaded `llms.txt` (the API can't set it below Enterprise), and doesn't publish it on a `webflow.io` address. To upload it once the site is on a site plan:
+
+1. Check that `site.url` in `clients/<client>/config.ts` is the live domain, not the `webflow.io` staging address, or every link points at staging.
+2. Run `npm run llms -- <client> --live` and read the file through.
+3. In Webflow, open **Site settings → SEO → llms.txt** and upload `out/<client>/llms.txt`.
+4. Publish the site, then open `https://<domain>/llms.txt` to check it's the new file.
+
+Do it again whenever the facts change.
+
 ### Agent-readiness checker
 
 `npm run check-site -- <url>` scores a website with the Calgary niche scan's checks (portfolio #84), and opens each pitch video. Add `--json` for the same as JSON. Like the scan, it reads static HTML only: the homepage, `/robots.txt`, `/llms.txt` and the Book page the homepage links to, fetched with a desktop browser user agent.

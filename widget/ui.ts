@@ -38,6 +38,11 @@ export class AssistantWidget {
   private readonly conversation = new Conversation();
   private readonly desktop = window.matchMedia(DESKTOP_QUERY);
   private view: View = "chat";
+  /**
+   * What a reply's own button opened the form with: that reply's question and
+   * practitioner. Null when the footer link opened it, which uses the latest.
+   */
+  private handoffFrom: { question: string; practitioner: PractitionerLink | undefined } | null = null;
   private opener: Element | null = null;
   private closing: { timer: number; onEnd: (event: TransitionEvent) => void } | undefined;
   private request: AbortController | undefined;
@@ -129,7 +134,7 @@ export class AssistantWidget {
     });
 
     this.askLink = h("button", { type: "button", class: "link" }, `${config.handoff.title} `, h("span", { "aria-hidden": "true" }, "→"));
-    this.askLink.addEventListener("click", () => this.goTo("handoff"));
+    this.askLink.addEventListener("click", () => this.openHandoff(null));
     this.newChatLink = h("button", { type: "button", class: "link" }, "Start a new chat");
     this.newChatLink.addEventListener("click", () => this.startOver());
     this.links = h("div", { class: "links" }, this.askLink, config.concept ? h("p", { class: "micro" }, config.concept.footer) : "");
@@ -478,7 +483,9 @@ export class AssistantWidget {
     }
     const booking = reply.practitioners.length
       ? ` Booking options: ${reply.practitioners.map((p) => p.label).join("; ")}.`
-      : "";
+      : reply.handoff && !reply.failed
+        ? ` ${this.config.handoff.title} button below.`
+        : "";
     this.status.textContent = `${reply.text}${booking}`;
   }
 
@@ -531,6 +538,8 @@ export class AssistantWidget {
     this.input.placeholder = ended ? "This chat has ended" : this.config.placeholder;
     this.send.disabled = ended || busy;
     this.composer.toggleAttribute("data-ended", ended);
+    // After a red flag, the buttons under earlier replies go too, as the footer link does.
+    this.log.toggleAttribute("data-ended", ended);
 
     // Swap the footer link only when it changes, so a focused link keeps focus
     // when a reply finishes; when it does change, focus moves to its replacement.
@@ -626,8 +635,26 @@ export class AssistantWidget {
         `Not sure which? ${this.config.handoff.title} `,
         h("span", { "aria-hidden": "true" }, "→"),
       );
-      ask.addEventListener("click", () => this.goTo("handoff"));
+      ask.addEventListener("click", () =>
+        this.openHandoff({
+          question: this.conversation.questionFor(reply),
+          practitioner: reply.practitioners.length === 1 ? reply.practitioners[0] : undefined,
+        }),
+      );
       node.append(h("div", { class: "practitioners" }, rows), ask);
+    } else if (!reply.pending && !reply.failed && reply.handoff) {
+      // The reply points here (src/chat/turn.ts, ASK_BUTTON), so the way on sits right under it.
+      // Its own name: the footer link has the same label but sends the latest question.
+      const ask = h(
+        "button",
+        { type: "button", class: "link-body stagger", style: "--i: 0", "aria-label": `${this.config.handoff.title} about this question` },
+        `${this.config.handoff.title} `,
+        h("span", { "aria-hidden": "true" }, "→"),
+      );
+      ask.addEventListener("click", () =>
+        this.openHandoff({ question: this.conversation.questionFor(reply), practitioner: undefined }),
+      );
+      node.append(ask);
     }
   }
 
@@ -670,6 +697,13 @@ export class AssistantWidget {
 
   // ---------- Handoff ----------
 
+  /** Opens the form for a reply's own button, or for the footer link (null). Never after a red flag. */
+  private openHandoff(from: { question: string; practitioner: PractitionerLink | undefined } | null): void {
+    if (this.conversation.ended) return;
+    this.handoffFrom = from;
+    this.goTo("handoff");
+  }
+
   private renderHandoff(): void {
     const { handoff } = this.config;
     this.title.textContent = handoff.title;
@@ -682,7 +716,7 @@ export class AssistantWidget {
       return h("div", {}, h("label", { class: "name", for: id }, label), control, h("p", { class: "error", id: `${id}-error`, hidden: true }));
     };
     const question = h("textarea", { name: "question", required: true, maxlength: MAX_LENGTH, rows: 2 });
-    question.value = this.conversation.lastQuestion;
+    question.value = this.handoffFrom?.question ?? this.conversation.lastQuestion;
     const name = h("input", { name: "name", type: "text", required: true, maxlength: 100, autocomplete: "name" });
     const contact = h("input", { name: "contact", type: "text", required: true, maxlength: 254, autocomplete: "email" });
     const time = h("input", { name: "preferredTime", type: "text", maxlength: 200, placeholder: "e.g. weekday mornings" });
@@ -700,7 +734,7 @@ export class AssistantWidget {
       "data-form-type": "other",
     });
 
-    const suggested = this.conversation.suggestedPractitioner;
+    const suggested = this.handoffFrom ? this.handoffFrom.practitioner : this.conversation.suggestedPractitioner;
     const consent = h("input", { type: "checkbox", id: "ca-consent" });
     const submit = h("button", { type: "submit", class: "submit", disabled: true }, "Send to the front desk");
     consent.addEventListener("change", () => (submit.disabled = !consent.checked));

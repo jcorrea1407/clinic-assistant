@@ -111,6 +111,19 @@ const Widget = z.strictObject({
   theme: Theme,
 });
 
+/** A path prefix that a slug follows, like "/concerns/". */
+const pathPrefix = z.string().regex(/^\/(?:[a-z0-9-]+\/)+$/, 'Use a path like "/concerns/", with slashes at both ends');
+
+/** Where the client's site serves its pages, for the links in llms.txt (portfolio #75). */
+const Site = z.strictObject({
+  /** The site's origin. Changes when the client moves to its own domain. */
+  url: origin,
+  /** The CMS template path for a concern, e.g. "/concerns/". */
+  concernPath: pathPrefix,
+  /** The CMS template path for a practitioner, e.g. "/practitioners/". */
+  practitionerPath: pathPrefix,
+});
+
 export const ClientConfigSchema = z.strictObject({
   /** Used in URLs and logs. */
   id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase words joined by hyphens"),
@@ -120,6 +133,8 @@ export const ClientConfigSchema = z.strictObject({
   frontDeskInbox: z.email(),
   widget: Widget,
   model: Model,
+  /** Optional: without it, llms.txt is text only. */
+  site: Site.optional(),
 });
 
 export type ClientConfigInput = z.input<typeof ClientConfigSchema>;
