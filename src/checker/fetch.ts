@@ -10,8 +10,12 @@ const TIMEOUT_MS = 15_000;
 /** Book links tried before giving up, so one odd link doesn't hide the real one. */
 const MAX_BOOK_PAGES = 3;
 
-/** Challenge pages that come back with a 2xx status (SiteGround, Cloudflare). */
-const CHALLENGE = /sgcaptcha|\/cdn-cgi\/challenge-platform|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required! \| Cloudflare/i;
+/**
+ * Challenge pages that can come back with a 2xx status (SiteGround, Cloudflare).
+ * Not Cloudflare's /cdn-cgi/challenge-platform/scripts/jsd script on its own:
+ * Bot Fight Mode adds that to ordinary pages.
+ */
+const CHALLENGE = /sgcaptcha|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required! \| Cloudflare|cf-chl-|id=["']?challenge-form/i;
 
 export class SiteUnreachableError extends Error {
   override name = "SiteUnreachableError";
@@ -91,7 +95,8 @@ export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<S
     let candidate: SiteSnapshot["bookPage"] = null;
     if (siteHost(link) === host) {
       const page = await optional(link, fetchFn);
-      if (page && page.status < 400) candidate = { url: link, html: page.text };
+      // A Book link can redirect straight to the booking tool, so its final URL counts too.
+      if (page && page.status < 400) candidate = { url: link, html: `${page.url}\n${page.text}` };
     } else {
       candidate = { url: link, html: link };
     }

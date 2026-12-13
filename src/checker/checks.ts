@@ -45,8 +45,8 @@ export const BOOKING_TOOLS: Record<string, RegExp> = {
 export const AI_CRAWLERS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "PerplexityBot", "Google-Extended"];
 
 /**
- * LocalBusiness and its schema.org subtypes (schema.org/LocalBusiness, "More
- * specific Types", two levels down), plus the medical types a clinic uses.
+ * LocalBusiness and the common schema.org subtypes under it (schema.org/LocalBusiness,
+ * "More specific Types"), with the medical types a clinic uses.
  */
 const LOCAL_BUSINESS_TYPES = new Set(
   [
@@ -57,6 +57,14 @@ const LOCAL_BUSINESS_TYPES = new Set(
     "MedicalOrganization",
     "Physiotherapy",
     "Physician",
+    "Optometric",
+    "Podiatric",
+    "Pediatric",
+    "Psychiatric",
+    "PrimaryCare",
+    "Obstetric",
+    "Dermatology",
+    "Hospital",
     "Dentist",
     "Optician",
     "Pharmacy",
@@ -99,10 +107,16 @@ const LOCAL_BUSINESS_TYPES = new Set(
     "RealEstateAgent",
     "AutomotiveBusiness",
     "AutoRepair",
+    "AutoBodyShop",
+    "AutoDealer",
+    "AutoWash",
     "ChildCare",
     "EmergencyService",
     "FoodEstablishment",
     "Restaurant",
+    "Bakery",
+    "CafeOrCoffeeShop",
+    "BarOrPub",
     "Store",
   ].map((t) => t.toLowerCase()),
 );
@@ -189,6 +203,8 @@ const result = (id: string, name: string, status: Status, reason: string): Check
 export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResult[] {
   const html = site.home.html;
   const visible = visibleHtml(html);
+  // Scripts kept (for JSON-LD, script sources and embeds), comments gone.
+  const uncommented = html.replace(/<!--[\s\S]*?-->/g, " ");
   const results: CheckResult[] = [];
 
   results.push(
@@ -215,7 +231,8 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   const years = [...text(html).matchAll(/(?:©|\(c\)|copyright)\s*(?:\d{4}\s*[-–—]\s*)?((?:19|20)\d{2})/gi)].map(
     (m) => Number(m[1]),
   );
-  const thisYear = now.getUTCFullYear();
+  // The local year: UTC turns over hours before midnight in Calgary.
+  const thisYear = now.getFullYear();
   if (years.length === 0) {
     results.push(
       result("footer", "Current footer", "unknown", "No © year in the page's HTML (it may be added by JavaScript)."),
@@ -230,12 +247,17 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   }
 
   // The version can be in the file name (jquery-1.11.1.min.js), a CDN folder
-  // (/jquery/1.11.1/jquery.min.js) or a WordPress query string (jquery.js?ver=1.12.4-wp).
-  const uncommented = html.replace(/<!--[\s\S]*?-->/g, " ");
+  // (/jquery/1.11.1/), an npm CDN path (jquery@1.12.4) or, only for jquery(.min).js
+  // itself, a WordPress query string (jquery.js?ver=1.12.4-wp). A plugin's own
+  // ?ver= (jquery.cookie.min.js?ver=1.4.1) isn't jQuery's version.
   const sources = [...uncommented.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]!);
   const jqueryVersion = sources
     .filter((src) => /jquery/i.test(src) && !/jquery[.-]?(?:migrate|ui)/i.test(src))
-    .map((src) => /jquery[.-](1\.\d+(?:\.\d+)?)|\/jquery\/(1\.\d+(?:\.\d+)?)\/|[?&]ver=(1\.\d+(?:\.\d+)?)/i.exec(src))
+    .map((src) =>
+      /jquery-(1\.\d+(?:\.\d+)?)|\/jquery\/(1\.\d+(?:\.\d+)?)\/|jquery@(1\.\d+(?:\.\d+)?)|\/jquery(?:\.min)?\.js\?(?:[^#]*&)?ver=(1\.\d+(?:\.\d+)?)/i.exec(
+        src,
+      ),
+    )
     .find((m) => m !== null)
     ?.slice(1)
     .find(Boolean);
@@ -252,7 +274,7 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
       : result("tables", "No layout tables", "fail", `${tables} <table> element(s) on the homepage.`),
   );
 
-  const { types, invalid } = jsonLdTypes(html);
+  const { types, invalid } = jsonLdTypes(uncommented);
   const business = types.find((t) => LOCAL_BUSINESS_TYPES.has(t.replace(/^https?:\/\/schema\.org\//, "").toLowerCase()));
   const broken = invalid > 0 ? ` (${invalid} JSON-LD block(s) didn't parse.)` : "";
   results.push(
@@ -304,7 +326,7 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
     );
   }
 
-  const tool = bookingTool(html) ?? (site.bookPage ? bookingTool(site.bookPage.html) : undefined);
+  const tool = bookingTool(uncommented) ?? (site.bookPage ? bookingTool(site.bookPage.html) : undefined);
   results.push(
     tool
       ? result("booking", "Real booking path", "pass", `Books online through ${tool}.`)
@@ -335,8 +357,10 @@ export const siteHost = (url: string) => new URL(url).hostname.replace(/^www\./i
  */
 export function findBookLinks(html: string, base: string): string[] {
   const found: string[] = [];
-  for (const m of visibleHtml(html).matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    const [, href, label] = m;
+  // href quoted either way, or unquoted as minifiers leave it.
+  for (const m of visibleHtml(html).matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = m[1] ?? m[2] ?? m[3];
+    const label = m[4];
     const words = `${href} ${label!.replace(/<[^>]+>/g, " ")}`;
     if (!/\bbook|appointment/i.test(words)) continue;
     try {

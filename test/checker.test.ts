@@ -165,6 +165,31 @@ describe("review fixes", () => {
     expect(statusOf(good(home(html)), "title")).toBe("fail");
   });
 
+  it("doesn't read a jQuery plugin's version as jQuery's, and finds jquery@1.x", () => {
+    const plugin = '<script src="/plugins/woocommerce/assets/js/jquery-cookie/jquery.cookie.min.js?ver=1.4.1"></script>';
+    const npm = '<script src="https://cdn.jsdelivr.net/npm/jquery@1.12.4/dist/jquery.min.js"></script>';
+    expect(statusOf(good(home(GOOD_HOME.replace("</head>", `${plugin}</head>`))), "jquery")).toBe("pass");
+    expect(statusOf(good(home(GOOD_HOME.replace("</head>", `${npm}</head>`))), "jquery")).toBe("fail");
+  });
+
+  it("counts medical subtypes like Optometric", () => {
+    expect(statusOf(good(home(GOOD_HOME.replace('"MedicalClinic"', '"Optometric"'))), "local-business")).toBe("pass");
+  });
+
+  it("ignores JSON-LD and booking links inside comments", () => {
+    const html = GOOD_HOME.replace(/<script type="application\/ld\+json">.*?<\/script>/, (m) => `<!-- ${m} -->`).replace(
+      "</body>",
+      '<!-- <a href="https://x.janeapp.com">Book</a> --></body>',
+    );
+    const site = good({ ...home(html), bookPage: null });
+    expect(statusOf(site, "local-business")).toBe("fail");
+    expect(statusOf(site, "booking")).toBe("fail");
+  });
+
+  it("finds an unquoted Book link", () => {
+    expect(findBookLinks("<a href=/book>Book now</a>", "https://x.example/")).toEqual(["https://x.example/book"]);
+  });
+
   it("explains an llms.txt that's really an HTML page", () => {
     const r = runChecks(good({ llms: { status: 200, contentType: "text/html", text: "<!doctype html>" } }), NOW);
     expect(r.find((x) => x.id === "llms")!.reason).toMatch(/HTML page/);
@@ -191,7 +216,7 @@ describe("snapshot", () => {
     );
     expect(site.robots?.status).toBe(200);
     expect(site.llms?.status).toBe(404);
-    expect(site.bookPage).toEqual({ url: "https://good.example/book", html: "janeapp.com" });
+    expect(site.bookPage).toEqual({ url: "https://good.example/book", html: "https://good.example/book\njaneapp.com" });
   });
 
   it("refuses a bot wall and an error page", async () => {
@@ -204,6 +229,26 @@ describe("snapshot", () => {
   it("refuses a challenge page served with a 2xx status", async () => {
     const sg = '<meta http-equiv="refresh" content="0;/.well-known/sgcaptcha/?r=%2F">';
     await expect(snapshot("https://sg.example/", fakeFetch({ "https://sg.example/": { status: 202, body: sg } }))).rejects.toThrow(/bot check/);
+  });
+
+  it("scores a normal Cloudflare page that carries the Bot Fight Mode script", async () => {
+    const page = GOOD_HOME.replace("</body>", '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></body>');
+    await expect(snapshot("https://cf.example/", fakeFetch({ "https://cf.example/": { body: page } }))).resolves.toBeDefined();
+  });
+
+  it("counts a Book link that redirects to the booking tool", async () => {
+    const redirecting = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://r.example/") return new Response('<a href="/book">Book</a>', { status: 200 });
+      if (url === "https://r.example/book") {
+        const r = new Response("<div id=app></div>", { status: 200 });
+        Object.defineProperty(r, "url", { value: "https://r.janeapp.com/" });
+        return r;
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+    const site = await snapshot("https://r.example/", redirecting);
+    expect(statusOf(site, "booking")).toBe("pass");
   });
 
   it("tries the next Book link when the first has no booking tool, matching www and http", async () => {

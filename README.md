@@ -230,7 +230,7 @@ Locally, put `ANTHROPIC_API_KEY` in `.env` (gitignored; never in `.env.example`,
 | LocalBusiness schema | the JSON-LD has LocalBusiness or a subtype, such as MedicalClinic |
 | FAQ schema | the JSON-LD has FAQPage |
 | llms.txt | `/llms.txt` returns 200 and isn't an HTML page |
-| AI crawlers allowed | robots.txt doesn't block GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot or Google-Extended |
+| AI crawlers allowed | robots.txt doesn't block GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot or Google-Extended. A missing robots.txt passes; one that returns 5xx or can't be fetched is unknown, and left out of the score |
 | Real booking path | a known booking tool (Jane App, Cliniko and others) is on the homepage or the Book page. A contact form doesn't count |
 
 The score is passes out of the checks it could decide. A bot wall or an error page stops it with exit code 2, since the site can't be scored.
