@@ -1,7 +1,9 @@
 // The agent-readiness checks (portfolio #84). They follow the Calgary niche
 // scan's method (portfolio docs/reports/calgary-niche-research.md, section 5):
 // static HTML only, read with regexes, so Upland's numbers compare with the
-// scan's. Pure functions: fetching is in ./fetch.ts.
+// scan's. One exception: FAQ schema also counts on the FAQ page the homepage
+// links to. The scan didn't record FAQ schema, so no comparison depends on it.
+// Pure functions: fetching is in ./fetch.ts.
 
 export type Status = "pass" | "fail" | "unknown";
 
@@ -21,6 +23,8 @@ export interface SiteSnapshot {
   llms: { status: number; contentType: string; text: string } | null;
   /** The Book or Appointment page the homepage links to, if any. */
   bookPage: { url: string; html: string } | null;
+  /** The same-site FAQ page the homepage links to, if any: clinics often keep FAQ schema there. */
+  faqPage: { url: string; html: string } | null;
 }
 
 /** Self-serve booking tools the scan counted. A plain contact form doesn't count. */
@@ -163,6 +167,14 @@ export function jsonLdTypes(html: string): { types: string[]; invalid: number } 
   return { types, invalid };
 }
 
+/** The HTML with comments gone, so commented-out markup doesn't count. Scripts stay. */
+const stripComments = (html: string) => html.replace(/<!--[\s\S]*?-->/g, " ");
+
+const isFaqType = (t: string) => /FAQPage$/i.test(t);
+
+/** Whether a page's own JSON-LD marks up an FAQ. */
+export const hasFaqSchema = (html: string) => jsonLdTypes(stripComments(html)).types.some(isFaqType);
+
 /**
  * Whether robots.txt keeps a crawler off the whole site. Uses the group that
  * names the crawler, or the * group if none does (RFC 9309). Only a site-wide
@@ -204,7 +216,7 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   const html = site.home.html;
   const visible = visibleHtml(html);
   // Scripts kept (for JSON-LD, script sources and embeds), comments gone.
-  const uncommented = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const uncommented = stripComments(html);
   const results: CheckResult[] = [];
 
   results.push(
@@ -282,10 +294,22 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
       ? result("local-business", "LocalBusiness schema", "pass", `JSON-LD says what the business is: ${business}.${broken}`)
       : result("local-business", "LocalBusiness schema", "fail", `No LocalBusiness-type JSON-LD.${broken}`),
   );
+  const faqPage = site.faqPage;
+  const faqLd = faqPage && jsonLdTypes(stripComments(faqPage.html));
+  const faqBroken = faqLd && faqLd.invalid > 0 ? ` (${faqLd.invalid} JSON-LD block(s) on it didn't parse.)` : "";
   results.push(
-    types.some((t) => /FAQPage$/i.test(t))
+    types.some(isFaqType)
       ? result("faq-schema", "FAQ schema", "pass", "JSON-LD marks up an FAQ.")
-      : result("faq-schema", "FAQ schema", "fail", "No FAQPage JSON-LD on the homepage."),
+      : faqPage && faqLd?.types.some(isFaqType)
+        ? result("faq-schema", "FAQ schema", "pass", `JSON-LD marks up the FAQ on ${faqPage.url}.`)
+        : result(
+            "faq-schema",
+            "FAQ schema",
+            "fail",
+            faqPage
+              ? `No FAQPage JSON-LD on the homepage or ${faqPage.url}.${faqBroken}`
+              : "No FAQPage JSON-LD on the homepage, and no FAQ page linked.",
+          ),
   );
 
   const llms = site.llms;
@@ -309,8 +333,9 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
   );
 
   // RFC 9309: a missing robots.txt (4xx) allows everything; an unreachable one
-  // (5xx) means crawlers assume the whole site is blocked.
-  if (!site.robots || site.robots.status >= 500) {
+  // (5xx) means crawlers assume the whole site is blocked. 429 Too Many Requests
+  // is treated like 5xx, as Google's crawler does; the RFC itself groups it with 4xx.
+  if (!site.robots || site.robots.status >= 500 || site.robots.status === 429) {
     const why = site.robots ? `returned HTTP ${site.robots.status}` : "couldn't be fetched";
     results.push(
       result("ai-crawlers", "AI crawlers allowed", "unknown", `robots.txt ${why}, so crawlers may treat the site as blocked.`),
@@ -355,14 +380,21 @@ export const siteHost = (url: string) => new URL(url).hostname.replace(/^www\./i
  * Every Book or Appointment link on the page, resolved and de-duplicated, with
  * same-site pages first (by host, ignoring www. and http or https).
  */
-export function findBookLinks(html: string, base: string): string[] {
+export const findBookLinks = (html: string, base: string) => findLinks(html, base, /\bbook|appointment/i);
+
+/** Every FAQ link on the page, the same way: by its address or its words. */
+// Letters on either side rule out words like "faqtory"; - _ / and digits are separators.
+export const findFaqLinks = (html: string, base: string) =>
+  findLinks(html, base, /(?<![a-z])faqs?(?![a-z])|frequently[\s_-]+asked/i);
+
+function findLinks(html: string, base: string, match: RegExp): string[] {
   const found: string[] = [];
   // href quoted either way, or unquoted as minifiers leave it.
   for (const m of visibleHtml(html).matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi)) {
     const href = m[1] ?? m[2] ?? m[3];
     const label = m[4];
     const words = `${href} ${label!.replace(/<[^>]+>/g, " ")}`;
-    if (!/\bbook|appointment/i.test(words)) continue;
+    if (!match.test(words)) continue;
     try {
       const url = new URL(href!, base);
       url.hash = "";

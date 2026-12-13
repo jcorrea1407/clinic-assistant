@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksCrawler, findBookLinks, jsonLdTypes, runChecks, score, type SiteSnapshot } from "../src/checker/checks.js";
+import { blocksCrawler, findBookLinks, findFaqLinks, jsonLdTypes, runChecks, score, type SiteSnapshot } from "../src/checker/checks.js";
 import { SiteUnreachableError, snapshot } from "../src/checker/fetch.js";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
@@ -22,6 +22,7 @@ const good = (overrides: Partial<SiteSnapshot> = {}): SiteSnapshot => ({
   robots: { status: 200, text: "User-agent: *\nDisallow: /admin\n" },
   llms: { status: 200, contentType: "text/plain; charset=utf-8", text: "# Good Clinic\n" },
   bookPage: { url: "https://good.example/book", html: '<iframe src="https://good.janeapp.com/"></iframe>' },
+  faqPage: null,
   ...overrides,
 });
 
@@ -87,6 +88,8 @@ describe("runChecks", () => {
     expect(statusOf(good({ robots: { status: 200, text: "User-agent: GPTBot\nDisallow: /\n" } }), "ai-crawlers")).toBe("fail");
     expect(statusOf(good({ robots: { status: 200, text: "User-agent: Bytespider\nDisallow: /\n" } }), "ai-crawlers")).toBe("pass");
     expect(statusOf(good({ robots: { status: 404, text: "" } }), "ai-crawlers")).toBe("pass");
+    // Rate-limited isn't missing: crawlers treat 429 like an unreachable robots.txt.
+    expect(statusOf(good({ robots: { status: 429, text: "" } }), "ai-crawlers")).toBe("unknown");
   });
 
   it("needs a booking tool on the homepage or the Book page; a contact form doesn't count", () => {
@@ -94,6 +97,24 @@ describe("runChecks", () => {
     expect(statusOf(good({ bookPage: null }), "booking")).toBe("fail");
     const onHome = good({ ...home(GOOD_HOME.replace("</body>", '<a href="https://good.cliniko.com/bookings">x</a></body>')), bookPage: null });
     expect(statusOf(onHome, "booking")).toBe("pass");
+  });
+
+  it("finds FAQ schema on the homepage or the FAQ page it links to", () => {
+    const noFaqHome = home(GOOD_HOME.replace(', { "@type": "FAQPage" }', "").replace(',{"@type":"FAQPage"}', ""));
+    const faqPage = (html: string) => ({ faqPage: { url: "https://good.example/faq", html } });
+    const check = (site: SiteSnapshot) => runChecks(site, NOW).find((r) => r.id === "faq-schema")!;
+
+    expect(check(good({ ...noFaqHome })).reason).toBe("No FAQPage JSON-LD on the homepage, and no FAQ page linked.");
+    expect(check(good({ ...noFaqHome, ...faqPage(ld({ "@type": "FAQPage", mainEntity: [] })) }))).toMatchObject({
+      status: "pass",
+      reason: "JSON-LD marks up the FAQ on https://good.example/faq.",
+    });
+    const unmarked = check(good({ ...noFaqHome, ...faqPage("<details>Do I need a referral?</details>") }));
+    expect(unmarked).toMatchObject({ status: "fail", reason: "No FAQPage JSON-LD on the homepage or https://good.example/faq." });
+    const broken = check(good({ ...noFaqHome, ...faqPage('<script type="application/ld+json">{"@type":"FAQPage",}</script>') }));
+    expect(broken.reason).toBe("No FAQPage JSON-LD on the homepage or https://good.example/faq. (1 JSON-LD block(s) on it didn't parse.)");
+    // Commented-out markup doesn't count, as on the homepage.
+    expect(check(good({ ...noFaqHome, ...faqPage(`<!-- ${ld({ "@type": "FAQPage" })} -->`) })).status).toBe("fail");
   });
 });
 
@@ -130,6 +151,21 @@ describe("findBookLinks", () => {
       '<a href="https://google.com/reserve">Book</a><a href="/about">About</a>' +
       '<a href="http://x.example/visit#top"><span>Book an appointment</span></a><a href="mailto:a@b.c">Book by email</a>';
     expect(findBookLinks(html, "https://www.x.example/")).toEqual(["http://x.example/visit", "https://google.com/reserve"]);
+  });
+});
+
+describe("findFaqLinks", () => {
+  it("finds FAQ links by address or words, and not other questions", () => {
+    const html =
+      '<a href="/faq">Help</a><a href="/patients">Frequently asked questions</a>' +
+      '<a href="/faqs/">FAQs</a><a href="/contact">Questions? Contact us</a><a href="/faqtory">x</a>' +
+      '<a href="/patient_faqs/">Patient questions</a>';
+    expect(findFaqLinks(html, "https://x.example/")).toEqual([
+      "https://x.example/faq",
+      "https://x.example/patients",
+      "https://x.example/faqs/",
+      "https://x.example/patient_faqs/",
+    ]);
   });
 });
 
@@ -217,6 +253,82 @@ describe("snapshot", () => {
     expect(site.robots?.status).toBe(200);
     expect(site.llms?.status).toBe(404);
     expect(site.bookPage).toEqual({ url: "https://good.example/book", html: "https://good.example/book\njaneapp.com" });
+    expect(site.faqPage).toBeNull();
+  });
+
+  // The FAQ page is only looked for when the homepage has no FAQ schema of its own.
+  const NO_FAQ_HOME = GOOD_HOME.replace(',{"@type":"FAQPage"}', "");
+
+  it("doesn't look for an FAQ page when the homepage already has FAQ schema", async () => {
+    const html = GOOD_HOME.replace("</body>", '<a href="/faq">FAQ</a></body>');
+    const site = await snapshot("https://good.example/", fakeFetch({ "https://good.example/": { body: html }, "https://good.example/faq": { body: "faq" } }));
+    expect(site.faqPage).toBeNull();
+  });
+
+  it("reads one copy of each page, only HTML, and a query-routed page isn't the homepage", async () => {
+    const html = NO_FAQ_HOME.replace(
+      "</body>",
+      '<a href="/faq.pdf">FAQ</a><a href="/old-faq">FAQ</a><a href="/old-faq/">FAQ</a><a href="https://www.good.example/old-faq">FAQ</a><a href="/?page_id=42">FAQ</a></body>',
+    );
+    const site = await snapshot(
+      "https://good.example/",
+      fakeFetch({
+        "https://good.example/": { body: html },
+        "https://good.example/faq.pdf": { body: "%PDF-1.7", type: "application/pdf" },
+        "https://good.example/old-faq": { body: "no markup" },
+        "https://good.example/?page_id=42": { body: ld({ "@type": "FAQPage" }) },
+      }),
+    );
+    // The PDF is skipped and the three /old-faq links take one try, so the third try reaches ?page_id=42.
+    expect(site.faqPage?.url).toBe("https://good.example/?page_id=42");
+  });
+
+  it("reads the first same-site FAQ page that loads, skipping off-site and homepage links", async () => {
+    const html = NO_FAQ_HOME.replace(
+      "</body>",
+      '<a href="https://other.example/faq">FAQ</a><a href="#faq">FAQ</a><a href="/faq-old">FAQ</a><a href="/faq">FAQ</a></body>',
+    );
+    const site = await snapshot(
+      "https://good.example/",
+      fakeFetch({ "https://good.example/": { body: html }, "https://good.example/faq": { body: "faq page" } }),
+    );
+    // /faq-old is a 404, so /faq is next; other.example and #faq are never fetched.
+    expect(site.faqPage).toEqual({ url: "https://good.example/faq", html: "faq page" });
+  });
+
+  it("keeps looking past an FAQ page without markup, and names the first one if none has it", async () => {
+    const marked = `<html>${ld({ "@type": "FAQPage" })}</html>`;
+    const html = NO_FAQ_HOME.replace("</body>", '<a href="/blog/faq-orthotics">FAQ</a><a href="/faq">FAQ</a></body>');
+    const pages = { "https://good.example/": { body: html }, "https://good.example/blog/faq-orthotics": { body: "a post" } };
+    const found = await snapshot("https://good.example/", fakeFetch({ ...pages, "https://good.example/faq": { body: marked } }));
+    expect(found.faqPage?.url).toBe("https://good.example/faq");
+    const none = await snapshot("https://good.example/", fakeFetch({ ...pages, "https://good.example/faq": { body: "no markup" } }));
+    expect(none.faqPage?.url).toBe("https://good.example/blog/faq-orthotics");
+  });
+
+  it("never takes the homepage, or a page off the site, as the FAQ page", async () => {
+    const landed = (url: string, body: string) => {
+      const r = new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+      Object.defineProperty(r, "url", { value: url });
+      return r;
+    };
+    const homeHtml = NO_FAQ_HOME.replace(
+      "</body>",
+      '<a href="#faq">FAQ</a><a href="https://www.good.example/#faq">FAQ</a><a href="/faqs">FAQ</a><a href="/faq">FAQ</a></body>',
+    );
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url = String(input);
+      // The site redirects / to /home, and /faqs to a help centre on another site.
+      if (url === "https://good.example/" || url === "https://www.good.example/") return landed("https://good.example/home", homeHtml);
+      if (url === "https://good.example/faqs") return landed("https://help.vendor.example/faq", ld({ "@type": "FAQPage" }));
+      if (url === "https://good.example/faq") return landed(url, "the real FAQ");
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+    const site = await snapshot("https://good.example/", fetchFn);
+    expect(site.url).toBe("https://good.example/home");
+    // #faq is /home itself, so it's dropped before fetching. www.good.example/#faq is
+    // fetched but lands on /home, and /faqs lands off the site: neither counts.
+    expect(site.faqPage).toEqual({ url: "https://good.example/faq", html: "the real FAQ" });
   });
 
   it("refuses a bot wall and an error page", async () => {

@@ -230,7 +230,7 @@ Do it again whenever the facts change.
 
 ### Agent-readiness checker
 
-`npm run check-site -- <url>` scores a website with the Calgary niche scan's checks (portfolio #84), and opens each pitch video. Add `--json` for the same as JSON. Like the scan, it reads static HTML only: the homepage, `/robots.txt`, `/llms.txt` and the Book page the homepage links to, fetched with a desktop browser user agent.
+`npm run check-site -- <url>` scores a website with the Calgary niche scan's checks (portfolio #84), and opens each pitch video. Add `--json` for the same as JSON. Like the scan, it reads static HTML only: the homepage, `/robots.txt`, `/llms.txt` and the Book page the homepage links to, fetched with a desktop browser user agent. It also reads the FAQ page the homepage links to (same site only), which the scan didn't, because clinics often keep their FAQ markup there.
 
 | Check | Passes when |
 |---|---|
@@ -241,9 +241,9 @@ Do it again whenever the facts change.
 | No old jQuery | jQuery 1.x isn't loaded |
 | No layout tables | the homepage has no `<table>` |
 | LocalBusiness schema | the JSON-LD has LocalBusiness or a subtype, such as MedicalClinic |
-| FAQ schema | the JSON-LD has FAQPage |
+| FAQ schema | the JSON-LD on the homepage, or on the FAQ page it links to, has FAQPage |
 | llms.txt | `/llms.txt` returns 200 and isn't an HTML page |
-| AI crawlers allowed | robots.txt doesn't block GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot or Google-Extended. A missing robots.txt passes; one that returns 5xx or can't be fetched is unknown, and left out of the score |
+| AI crawlers allowed | robots.txt doesn't block GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot or Google-Extended. A missing robots.txt passes; one that returns 5xx or 429, or can't be fetched, is unknown, and left out of the score |
 | Real booking path | a known booking tool (Jane App, Cliniko and others) is on the homepage or the Book page. A contact form doesn't count |
 
 The score is passes out of the checks it could decide. A bot wall or an error page stops it with exit code 2, since the site can't be scored.
