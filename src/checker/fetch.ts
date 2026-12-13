@@ -79,10 +79,21 @@ async function fetchHome(input: string, fetchFn: Fetch) {
   }
 }
 
-/** Host and path, so www., http or https, a trailing slash and #fragments don't make one page look like two. */
-function samePage(a: string, b: string): boolean {
-  const key = (u: string) => `${siteHost(u)}${new URL(u).pathname.replace(/\/+$/, "")}`;
-  return key(a) === key(b);
+/**
+ * Host, path and query, so www., http or https, a trailing slash and #fragments
+ * don't make one page look like two. The query stays: /?page_id=42 isn't the homepage.
+ */
+function pageKey(u: string): string {
+  const url = new URL(u);
+  return `${siteHost(u)}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+}
+
+const samePage = (a: string, b: string) => pageKey(a) === pageKey(b);
+
+/** The links with repeats of one page (/faq, /faq/, www.…/faq) dropped, first kept. */
+function onePerPage(links: string[]): string[] {
+  const seen = new Set<string>();
+  return links.filter((u) => !seen.has(pageKey(u)) && seen.add(pageKey(u)));
 }
 
 /**
@@ -92,7 +103,7 @@ function samePage(a: string, b: string): boolean {
 async function findBookPage(homeUrl: string, homeHtml: string, fetchFn: Fetch): Promise<SiteSnapshot["bookPage"]> {
   const host = siteHost(homeUrl);
   let bookPage: SiteSnapshot["bookPage"] = null;
-  for (const link of findBookLinks(homeHtml, homeUrl).slice(0, MAX_BOOK_PAGES)) {
+  for (const link of onePerPage(findBookLinks(homeHtml, homeUrl)).slice(0, MAX_BOOK_PAGES)) {
     let candidate: SiteSnapshot["bookPage"] = null;
     if (siteHost(link) === host) {
       const page = await optional(link, fetchFn);
@@ -117,9 +128,10 @@ async function findFaqPage(homeUrl: string, homeHtml: string, fetchFn: Fetch): P
   const host = siteHost(homeUrl);
   const isOwnPage = (u: string) => siteHost(u) === host && !samePage(u, homeUrl);
   let faqPage: SiteSnapshot["faqPage"] = null;
-  for (const link of findFaqLinks(homeHtml, homeUrl).filter(isOwnPage).slice(0, MAX_FAQ_PAGES)) {
+  for (const link of onePerPage(findFaqLinks(homeHtml, homeUrl).filter(isOwnPage)).slice(0, MAX_FAQ_PAGES)) {
     const page = await optional(link, fetchFn);
-    if (!page || page.status >= 400 || !isOwnPage(page.url)) continue;
+    // Only an HTML page counts: an FAQ link can point at a PDF or an image.
+    if (!page || page.status >= 400 || !isOwnPage(page.url) || !/html/i.test(page.contentType)) continue;
     const candidate = { url: link, html: page.text };
     faqPage ??= candidate;
     if (hasFaqSchema(page.text)) return candidate;
@@ -141,7 +153,8 @@ export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<S
     optional(`${origin}/robots.txt`, fetchFn),
     optional(`${origin}/llms.txt`, fetchFn),
     findBookPage(home.url, home.text, fetchFn),
-    findFaqPage(home.url, home.text, fetchFn),
+    // FAQ schema on the homepage already passes, so there's nothing to look for.
+    hasFaqSchema(home.text) ? null : findFaqPage(home.url, home.text, fetchFn),
   ]);
 
   return {

@@ -88,6 +88,8 @@ describe("runChecks", () => {
     expect(statusOf(good({ robots: { status: 200, text: "User-agent: GPTBot\nDisallow: /\n" } }), "ai-crawlers")).toBe("fail");
     expect(statusOf(good({ robots: { status: 200, text: "User-agent: Bytespider\nDisallow: /\n" } }), "ai-crawlers")).toBe("pass");
     expect(statusOf(good({ robots: { status: 404, text: "" } }), "ai-crawlers")).toBe("pass");
+    // Rate-limited isn't missing: crawlers treat 429 like an unreachable robots.txt.
+    expect(statusOf(good({ robots: { status: 429, text: "" } }), "ai-crawlers")).toBe("unknown");
   });
 
   it("needs a booking tool on the homepage or the Book page; a contact form doesn't count", () => {
@@ -254,8 +256,35 @@ describe("snapshot", () => {
     expect(site.faqPage).toBeNull();
   });
 
+  // The FAQ page is only looked for when the homepage has no FAQ schema of its own.
+  const NO_FAQ_HOME = GOOD_HOME.replace(',{"@type":"FAQPage"}', "");
+
+  it("doesn't look for an FAQ page when the homepage already has FAQ schema", async () => {
+    const html = GOOD_HOME.replace("</body>", '<a href="/faq">FAQ</a></body>');
+    const site = await snapshot("https://good.example/", fakeFetch({ "https://good.example/": { body: html }, "https://good.example/faq": { body: "faq" } }));
+    expect(site.faqPage).toBeNull();
+  });
+
+  it("reads one copy of each page, only HTML, and a query-routed page isn't the homepage", async () => {
+    const html = NO_FAQ_HOME.replace(
+      "</body>",
+      '<a href="/faq.pdf">FAQ</a><a href="/old-faq">FAQ</a><a href="/old-faq/">FAQ</a><a href="https://www.good.example/old-faq">FAQ</a><a href="/?page_id=42">FAQ</a></body>',
+    );
+    const site = await snapshot(
+      "https://good.example/",
+      fakeFetch({
+        "https://good.example/": { body: html },
+        "https://good.example/faq.pdf": { body: "%PDF-1.7", type: "application/pdf" },
+        "https://good.example/old-faq": { body: "no markup" },
+        "https://good.example/?page_id=42": { body: ld({ "@type": "FAQPage" }) },
+      }),
+    );
+    // The PDF is skipped and the three /old-faq links take one try, so the third try reaches ?page_id=42.
+    expect(site.faqPage?.url).toBe("https://good.example/?page_id=42");
+  });
+
   it("reads the first same-site FAQ page that loads, skipping off-site and homepage links", async () => {
-    const html = GOOD_HOME.replace(
+    const html = NO_FAQ_HOME.replace(
       "</body>",
       '<a href="https://other.example/faq">FAQ</a><a href="#faq">FAQ</a><a href="/faq-old">FAQ</a><a href="/faq">FAQ</a></body>',
     );
@@ -269,7 +298,7 @@ describe("snapshot", () => {
 
   it("keeps looking past an FAQ page without markup, and names the first one if none has it", async () => {
     const marked = `<html>${ld({ "@type": "FAQPage" })}</html>`;
-    const html = GOOD_HOME.replace("</body>", '<a href="/blog/faq-orthotics">FAQ</a><a href="/faq">FAQ</a></body>');
+    const html = NO_FAQ_HOME.replace("</body>", '<a href="/blog/faq-orthotics">FAQ</a><a href="/faq">FAQ</a></body>');
     const pages = { "https://good.example/": { body: html }, "https://good.example/blog/faq-orthotics": { body: "a post" } };
     const found = await snapshot("https://good.example/", fakeFetch({ ...pages, "https://good.example/faq": { body: marked } }));
     expect(found.faqPage?.url).toBe("https://good.example/faq");
@@ -279,11 +308,11 @@ describe("snapshot", () => {
 
   it("never takes the homepage, or a page off the site, as the FAQ page", async () => {
     const landed = (url: string, body: string) => {
-      const r = new Response(body, { status: 200 });
+      const r = new Response(body, { status: 200, headers: { "content-type": "text/html" } });
       Object.defineProperty(r, "url", { value: url });
       return r;
     };
-    const homeHtml = GOOD_HOME.replace(
+    const homeHtml = NO_FAQ_HOME.replace(
       "</body>",
       '<a href="#faq">FAQ</a><a href="https://www.good.example/#faq">FAQ</a><a href="/faqs">FAQ</a><a href="/faq">FAQ</a></body>',
     );
