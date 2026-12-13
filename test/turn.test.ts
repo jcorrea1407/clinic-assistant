@@ -115,9 +115,8 @@ describe("a question", () => {
   it("gets no practitioner buttons", async () => {
     const { provider, calls } = fakeProvider({ classify: classified("question", "back-and-neck") });
     const events = await turn(provider);
-    expect(events[0]).toEqual({ type: "tier", tier: "question", practitioners: [], handoff: true });
-    // No topic: the fact sheet doesn't answer it, so it's passed on.
-    expect(calls.stream[0]!.note).toContain("doesn't answer");
+    expect(events[0]).toEqual({ type: "tier", tier: "question", practitioners: [], handoff: false });
+    expect(calls.stream[0]!.note).toContain("Answer it from the fact sheet only");
     // Otherwise the model points the visitor to buttons that aren't there.
     expect(calls.stream[0]!.note).toContain("No booking buttons are shown");
   });
@@ -138,18 +137,30 @@ describe("the front-desk handoff", () => {
     expect(done).toEqual({ type: "done", ended: false, topic: "hours" });
   });
 
-  it("is on for a question the facts don't answer", async () => {
-    const { tier, note } = await tierOf(classified("question", null, null));
+  it("is on when the classifier says the question goes to the front desk", async () => {
+    const { tier, note } = await tierOf(classified("question", null, null, true));
     expect(tier).toMatchObject({ handoff: true });
-    expect(note).toContain("Say you don't know");
-    expect(note).toContain("Never ask for their name, email or phone in the chat");
+    expect(note).toContain("question for the front desk");
+    expect(note).toContain('An "Ask the front desk" button is shown under this reply');
   });
 
-  it("is on, with no source label, for a question on the always-hand-off list", async () => {
-    const { tier, note, done } = await tierOf(classified("question", null, "car-accidents", true));
+  it("stays off for a question with no topic that isn't for the front desk (a greeting, a practitioner question)", async () => {
+    const { tier, note } = await tierOf(classified("question", null, null, false));
+    expect(tier).toMatchObject({ handoff: false });
+    expect(note).toContain("Answer it from the fact sheet only");
+  });
+
+  it("drops the source label when a question with a topic is handed off", async () => {
+    const { tier, done } = await tierOf(classified("question", null, "car-accidents", true));
     expect(tier).toMatchObject({ handoff: true });
-    expect(note).toContain("always hand to the front desk. Don't answer it");
     expect(done).toEqual({ type: "done", ended: false });
+  });
+
+  it("is a classifier field that reads as false when missing or bad", () => {
+    const schema = classificationSchema(facts);
+    expect(schema.parse({ tier: "question", concern: null, topic: null }).frontDesk).toBe(false);
+    expect(schema.parse({ tier: "question", concern: null, topic: null, frontDesk: "yes" }).frontDesk).toBe(false);
+    expect(schema.parse({ tier: "question", concern: null, topic: null, frontDesk: true }).frontDesk).toBe(true);
   });
 
   it("is on for a concern that matches nothing, and off when there are practitioners to book", async () => {

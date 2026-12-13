@@ -38,6 +38,8 @@ export class AssistantWidget {
   private readonly conversation = new Conversation();
   private readonly desktop = window.matchMedia(DESKTOP_QUERY);
   private view: View = "chat";
+  /** The question to prefill the handoff form with, when a reply's own button opened it. */
+  private handoffQuestion: string | null = null;
   private opener: Element | null = null;
   private closing: { timer: number; onEnd: (event: TransitionEvent) => void } | undefined;
   private request: AbortController | undefined;
@@ -129,7 +131,7 @@ export class AssistantWidget {
     });
 
     this.askLink = h("button", { type: "button", class: "link" }, `${config.handoff.title} `, h("span", { "aria-hidden": "true" }, "→"));
-    this.askLink.addEventListener("click", () => this.goTo("handoff"));
+    this.askLink.addEventListener("click", () => this.openHandoff());
     this.newChatLink = h("button", { type: "button", class: "link" }, "Start a new chat");
     this.newChatLink.addEventListener("click", () => this.startOver());
     this.links = h("div", { class: "links" }, this.askLink, config.concept ? h("p", { class: "micro" }, config.concept.footer) : "");
@@ -478,7 +480,9 @@ export class AssistantWidget {
     }
     const booking = reply.practitioners.length
       ? ` Booking options: ${reply.practitioners.map((p) => p.label).join("; ")}.`
-      : "";
+      : reply.handoff && !reply.failed
+        ? ` ${this.config.handoff.title} button below.`
+        : "";
     this.status.textContent = `${reply.text}${booking}`;
   }
 
@@ -626,7 +630,7 @@ export class AssistantWidget {
         `Not sure which? ${this.config.handoff.title} `,
         h("span", { "aria-hidden": "true" }, "→"),
       );
-      ask.addEventListener("click", () => this.goTo("handoff"));
+      ask.addEventListener("click", () => this.openHandoff(this.conversation.questionFor(reply)));
       node.append(h("div", { class: "practitioners" }, rows), ask);
     } else if (!reply.pending && !reply.failed && reply.handoff) {
       // The reply points here (src/chat/turn.ts, ASK_BUTTON), so the way on sits right under it.
@@ -636,7 +640,7 @@ export class AssistantWidget {
         `${this.config.handoff.title} `,
         h("span", { "aria-hidden": "true" }, "→"),
       );
-      ask.addEventListener("click", () => this.goTo("handoff"));
+      ask.addEventListener("click", () => this.openHandoff(this.conversation.questionFor(reply)));
       node.append(ask);
     }
   }
@@ -680,6 +684,12 @@ export class AssistantWidget {
 
   // ---------- Handoff ----------
 
+  /** Opens the form, with the question a reply's own button belongs to, or the latest one. */
+  private openHandoff(question?: string): void {
+    this.handoffQuestion = question ?? null;
+    this.goTo("handoff");
+  }
+
   private renderHandoff(): void {
     const { handoff } = this.config;
     this.title.textContent = handoff.title;
@@ -692,7 +702,7 @@ export class AssistantWidget {
       return h("div", {}, h("label", { class: "name", for: id }, label), control, h("p", { class: "error", id: `${id}-error`, hidden: true }));
     };
     const question = h("textarea", { name: "question", required: true, maxlength: MAX_LENGTH, rows: 2 });
-    question.value = this.conversation.lastQuestion;
+    question.value = this.handoffQuestion ?? this.conversation.lastQuestion;
     const name = h("input", { name: "name", type: "text", required: true, maxlength: 100, autocomplete: "name" });
     const contact = h("input", { name: "contact", type: "text", required: true, maxlength: 254, autocomplete: "email" });
     const time = h("input", { name: "preferredTime", type: "text", maxlength: 200, placeholder: "e.g. weekday mornings" });

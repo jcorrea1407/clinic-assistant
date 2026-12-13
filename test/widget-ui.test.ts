@@ -114,6 +114,35 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("prefills the question that reply answered, not the latest one, and announces the button", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        sse([
+          { type: "tier", tier: "question", practitioners: [], handoff: true },
+          { type: "text", text: "I don't know that." },
+          { type: "done", ended: false },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        sse([
+          { type: "tier", tier: "question", practitioners: [], handoff: false },
+          { type: "text", text: "We're open 7 to 8." },
+          { type: "done", ended: false, topic: "hours" },
+        ]),
+      );
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Can I bring my dog?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".assistant button.link-body")).not.toBeNull());
+    expect($("[role=status]").textContent).toContain("Ask the front desk button below.");
+    $<HTMLTextAreaElement>("textarea").value = "What are your hours?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".source")).not.toBeNull());
+    $<HTMLButtonElement>(".assistant button.link-body").click();
+    expect($<HTMLTextAreaElement>("form.form textarea").value).toBe("Can I bring my dog?");
+    vi.restoreAllMocks();
+  });
+
   it("shows no button in the reply without the handoff flag (an older server)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       sse([

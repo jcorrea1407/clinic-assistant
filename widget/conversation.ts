@@ -52,6 +52,16 @@ export class Conversation {
     return "";
   }
 
+  /** The visitor's message that a reply answered, for a button under an older reply. */
+  questionFor(reply: AssistantItem): string {
+    const i = this.items.indexOf(reply);
+    for (let j = i - 1; j >= 0; j--) {
+      const item = this.items[j]!;
+      if (item.kind === "visitor") return item.text;
+    }
+    return this.lastQuestion;
+  }
+
   /** The practitioner to tag a handoff with: only when the last routing named exactly one. */
   get suggestedPractitioner(): PractitionerLink | undefined {
     for (let i = this.items.length - 1; i >= 0; i--) {

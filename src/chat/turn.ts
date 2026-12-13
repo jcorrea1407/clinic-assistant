@@ -84,7 +84,12 @@ export function classificationSchema(facts: PublicFactSheet) {
     concern: z.enum(concerns).nullable().catch(null),
     /** Lenient the same way: a bad topic only loses the source label. */
     topic: z.enum(categories).nullable().catch(null),
-    /** A question the prompt says always goes to the front desk. Missing or bad reads as false. */
+    /**
+     * A question to send to the front desk: the fact sheet doesn't answer it, or
+     * the prompt says it always goes there. Its own field, not "topic is null":
+     * greetings and practitioner questions have no topic but aren't handoffs.
+     * Missing or bad reads as false, so a bad output never invents a handoff.
+     */
     frontDesk: z.boolean().catch(false),
   });
 }
@@ -106,7 +111,7 @@ concern: the slug of the concern from the fact sheet that the message is about, 
 
 topic: only for a "question" that the fact sheet answers: the "category" of the clinic fact or FAQ that holds the answer. null if the fact sheet doesn't answer it, if it's off-topic, or for any other tier. The categories: ${topics(facts).join(", ")}.
 
-frontDesk: true only for a "question" that the system prompt says to always hand to the front desk instead of answering (its "Always hand these to the front desk" list). false otherwise.
+frontDesk: true only for a "question" about the clinic that the fact sheet doesn't answer, or that the system prompt says to always hand to the front desk (its "Always hand these to the front desk" list). false for anything the fact sheet answers, including questions about the practitioners; false for greetings, thanks, small talk and off-topic messages; false for any other tier.
 
 Answer with only this JSON object, no code fence and no other text:
 {"tier": "red-flag" | "advice-request" | "concern" | "question", "concern": "<slug>" | null, "topic": "<category>" | null, "frontDesk": true | false}`;
@@ -146,19 +151,14 @@ const NO_BOOKING = "No booking buttons are shown with this reply, so don't menti
 // of offering to "pass it on" itself, which left visitors looking for a way to
 // accept (portfolio #74 follow-up).
 const ASK_BUTTON =
-  'An "Ask the front desk" button is shown under this reply. To pass the question on, tell the visitor to use that button. Never ask for their name, email or phone in the chat.';
+  'An "Ask the front desk" button is shown under this reply. To pass the question on, tell the visitor to use that button.';
 const ASK_LINK =
   'If the visitor wants to book, or the fact sheet turns out not to answer it, say they can use "Ask the front desk" under the message box.';
 
 /** The reply passes the question to the front desk: nothing to book, and nothing the facts can answer. */
-export function isHandoff(
-  tier: Exclude<Tier, "red-flag">,
-  practitioners: PractitionerLink[],
-  topic: string | null,
-  frontDesk: boolean,
-): boolean {
+export function isHandoff(tier: Exclude<Tier, "red-flag">, practitioners: PractitionerLink[], frontDesk: boolean): boolean {
   if (practitioners.length > 0) return false;
-  return tier !== "question" || topic === null || frontDesk;
+  return tier !== "question" || frontDesk;
 }
 
 function replyNote(
@@ -166,7 +166,6 @@ function replyNote(
   practitioners: PractitionerLink[],
   concern: string | null,
   handoff: boolean,
-  frontDesk: boolean,
 ): string {
   const list = practitioners.map((p) => `- ${p.label}`).join("\n");
   switch (tier) {
@@ -179,11 +178,8 @@ function replyNote(
         ? `This message asks for treatment advice. Decline, then offer booking. The practitioners for it ("${concern}"), shown as booking buttons:\n${list}`
         : `This message asks for treatment advice. Decline, then point to the front desk. ${NO_BOOKING} ${ASK_BUTTON}`;
     case "question":
-      if (frontDesk) {
-        return `This message is a question the system prompt says to always hand to the front desk. Don't answer it. ${NO_BOOKING} ${ASK_BUTTON}`;
-      }
       return handoff
-        ? `This message is a question the fact sheet doesn't answer. Say you don't know, and point to the front desk. ${NO_BOOKING} ${ASK_BUTTON}`
+        ? `This message is a question for the front desk: the fact sheet doesn't answer it, or it's on the list to always hand over. Don't answer it beyond what the fact sheet says; point to the front desk. ${NO_BOOKING} ${ASK_BUTTON}`
         : `This message is a question. Answer it from the fact sheet only. ${NO_BOOKING} ${ASK_LINK}`;
   }
 }
@@ -237,7 +233,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
   }
 
   const practitioners = tier === "question" ? [] : practitionersFor(facts, concern);
-  const handoff = isHandoff(tier, practitioners, topic, frontDesk);
+  const handoff = isHandoff(tier, practitioners, frontDesk);
   yield { type: "tier", tier, practitioners, handoff };
 
   // The label says the reply came from the facts, so it goes only on a reply
@@ -249,7 +245,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
     for await (const event of provider.stream({
       system: systemPrompt,
       messages,
-      note: replyNote(tier, practitioners, concern, handoff, frontDesk),
+      note: replyNote(tier, practitioners, concern, handoff),
     })) {
       if (event.type === "text") {
         yield event;
