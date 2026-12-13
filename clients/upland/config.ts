@@ -66,6 +66,12 @@ export default {
       radius: 0,
     },
   },
+  // For the links in llms.txt (portfolio #75). Change url when Upland gets its own domain.
+  site: {
+    url: "https://upland-2f9f49.webflow.io",
+    concernPath: "/concerns/",
+    practitionerPath: "/practitioners/",
+  },
   // Chosen by the model comparison (portfolio #76, eval/RESULTS.md). Needs OPENAI_API_KEY.
   model: { provider: "openai", id: "gpt-6.2-sol", effort: "low" },
 } satisfies ClientConfigInput;

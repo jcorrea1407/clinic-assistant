@@ -215,6 +215,18 @@ Locally, put `ANTHROPIC_API_KEY` in `.env` (gitignored; never in `.env.example`,
 
 `npm test` never needs the key. `POST /api/chat` and `npm run try` do.
 
+### llms.txt
+
+`npm run llms -- upland` writes `out/upland/llms.txt` from the bundled fact sheet; add `--live` to read the Webflow CMS instead (needs the client's token, and writes nothing if the CMS can't be read). Every sentence in the file comes from a fact-sheet field, and internal notes and site-only facts never reach it. Links to concern and practitioner pages come from the client's `site` config; without it, the file is text only. The script refuses to write a file over 100 KB.
+
+Webflow only accepts an uploaded `llms.txt` (the API can't set it below Enterprise), and doesn't publish it on a `webflow.io` address. To upload it once the site is on a site plan:
+
+1. Run `npm run llms -- <client> --live` and read the file through.
+2. In Webflow, open **Site settings → SEO → llms.txt** and upload `out/<client>/llms.txt`.
+3. Publish the site, then open `https://<domain>/llms.txt` to check it's the new file.
+
+Do it again whenever the facts change, and update `site.url` in the client's config when the site moves to its own domain.
+
 ### Deploying
 
 Connect the GitHub repo in the Vercel dashboard (Framework Preset: Other). Every pull request then gets a preview deploy. `vercel.json` sets the build command to `npm run build`, so a bad config or fact sheet fails the deploy.

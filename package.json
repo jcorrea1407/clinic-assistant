@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "try": "tsx scripts/try.ts",
+    "llms": "tsx scripts/llms-txt.ts",
     "eval": "tsx eval/run.ts",
     "eval:summary": "tsx eval/summarize.ts"
   },
