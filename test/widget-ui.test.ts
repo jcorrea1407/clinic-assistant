@@ -95,6 +95,69 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("puts Ask the front desk under a handed-off reply, and opens the form with the question", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [], handoff: true },
+        { type: "text", text: "I don't know that. Use Ask the front desk below and they'll reply." },
+        { type: "done", ended: false },
+      ]),
+    );
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Can I bring my dog?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".assistant button.link-body")).not.toBeNull());
+    const ask = $<HTMLButtonElement>(".assistant button.link-body");
+    expect(ask.textContent).toBe("Ask the front desk →");
+    ask.click();
+    expect($<HTMLTextAreaElement>("form.form textarea").value).toBe("Can I bring my dog?");
+    vi.restoreAllMocks();
+  });
+
+  it("prefills the question that reply answered, not the latest one, and announces the button", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        sse([
+          { type: "tier", tier: "question", practitioners: [], handoff: true },
+          { type: "text", text: "I don't know that." },
+          { type: "done", ended: false },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        sse([
+          { type: "tier", tier: "question", practitioners: [], handoff: false },
+          { type: "text", text: "We're open 7 to 8." },
+          { type: "done", ended: false, topic: "hours" },
+        ]),
+      );
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Can I bring my dog?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".assistant button.link-body")).not.toBeNull());
+    expect($("[role=status]").textContent).toContain("Ask the front desk button below.");
+    $<HTMLTextAreaElement>("textarea").value = "What are your hours?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".source")).not.toBeNull());
+    $<HTMLButtonElement>(".assistant button.link-body").click();
+    expect($<HTMLTextAreaElement>("form.form textarea").value).toBe("Can I bring my dog?");
+    vi.restoreAllMocks();
+  });
+
+  it("shows no button in the reply without the handoff flag (an older server)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [] },
+        { type: "text", text: "We're open 7 to 8." },
+        { type: "done", ended: false, topic: "hours" },
+      ]),
+    );
+    widget.open();
+    root.querySelectorAll<HTMLButtonElement>(".suggestion")[0]!.click();
+    await vi.waitFor(() => expect(root.querySelector(".source")).not.toBeNull());
+    expect(root.querySelector(".assistant button.link-body")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it("shows no source label when the reply has no topic", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       sse([
@@ -108,6 +171,41 @@ describe("the widget", () => {
     await vi.waitFor(() => expect(widget.isOpen && !root.querySelector(".thinking")).toBe(true));
     await vi.waitFor(() => expect($("[role=status]").textContent).toContain("I don't know that"));
     expect(root.querySelector(".source")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("tags no practitioner from a later turn when an older reply's button opens the form", async () => {
+    const priya = { slug: "priya-nair", label: "Dr. Priya Nair, chiropractor", name: "Dr. Priya Nair", title: "Chiropractor", bookingUrl: "/book?with=priya-nair", firstVisit: null };
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(sse([{ type: "tier", tier: "question", practitioners: [], handoff: true }, { type: "text", text: "I don't know." }, { type: "done", ended: false }]))
+      .mockResolvedValueOnce(sse([{ type: "tier", tier: "concern", practitioners: [priya], handoff: false }, { type: "text", text: "Priya can help." }, { type: "done", ended: false }]));
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Can I bring my dog?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".assistant button.link-body")).not.toBeNull());
+    $<HTMLTextAreaElement>("textarea").value = "Jaw pain";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".practitioner")).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('.assistant button[aria-label="Ask the front desk about this question"]')!.click();
+    expect($<HTMLTextAreaElement>("form.form textarea").value).toBe("Can I bring my dog?");
+    expect(root.querySelector(".chip")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("hides the buttons under earlier replies once a red flag ends the chat", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(sse([{ type: "tier", tier: "question", practitioners: [], handoff: true }, { type: "text", text: "I don't know." }, { type: "done", ended: false }]))
+      .mockResolvedValueOnce(sse([{ type: "tier", tier: "red-flag", practitioners: [], handoff: false }, { type: "text", text: "Call 911." }, { type: "done", ended: true }]));
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Can I bring my dog?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".assistant button.link-body")).not.toBeNull());
+    $<HTMLTextAreaElement>("textarea").value = "Chest pain";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect($<HTMLTextAreaElement>("textarea").disabled).toBe(true));
+    expect($(".body-inner").hasAttribute("data-ended")).toBe(true);
+    $<HTMLButtonElement>(".assistant button.link-body").click();
+    expect(root.querySelector("form.form")).toBeNull();
     vi.restoreAllMocks();
   });
 

@@ -19,17 +19,17 @@ async function events(response: Response) {
 
 describe("POST /api/chat", () => {
   it("streams the turn as server-sent events", async () => {
-    const { provider } = fakeProvider({ classify: classified("question"), reply: ["We're open ", "7 to 8."] });
+    const { provider } = fakeProvider({ classify: classified("question", null, "hours"), reply: ["We're open ", "7 to 8."] });
     const chat = createChatHandler(() => provider);
 
     const response = await chat.fetch(post({ client: "upland", messages: [{ role: "user", content: "Hours?" }] }));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
     expect(await events(response)).toEqual([
-      { type: "tier", tier: "question", practitioners: [] },
+      { type: "tier", tier: "question", practitioners: [], handoff: false },
       { type: "text", text: "We're open " },
       { type: "text", text: "7 to 8." },
-      { type: "done", ended: false },
+      { type: "done", ended: false, topic: "hours" },
     ]);
   });
 

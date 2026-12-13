@@ -17,6 +17,8 @@ export interface AssistantItem {
   text: string;
   tier: Tier | null;
   practitioners: PractitionerLink[];
+  /** The server passed this to the front desk: show "Ask the front desk" under the reply. */
+  handoff: boolean;
   /** Waiting for the reply, or still streaming it. */
   pending: boolean;
   /** The turn failed; `text` is the fixed failure message. Left out of the history sent back. */
@@ -50,6 +52,16 @@ export class Conversation {
     return "";
   }
 
+  /** The visitor's message that a reply answered, for a button under an older reply. */
+  questionFor(reply: AssistantItem): string {
+    const i = this.items.indexOf(reply);
+    for (let j = i - 1; j >= 0; j--) {
+      const item = this.items[j]!;
+      if (item.kind === "visitor") return item.text;
+    }
+    return this.lastQuestion;
+  }
+
   /** The practitioner to tag a handoff with: only when the last routing named exactly one. */
   get suggestedPractitioner(): PractitionerLink | undefined {
     for (let i = this.items.length - 1; i >= 0; i--) {
@@ -70,6 +82,7 @@ export class Conversation {
       text: "",
       tier: null,
       practitioners: [],
+      handoff: false,
       pending: true,
       failed: false,
       topic: null,
@@ -84,6 +97,8 @@ export class Conversation {
       case "tier":
         reply.tier = event.tier;
         reply.practitioners = event.practitioners;
+        // An older server sends no flag: no button, as before.
+        reply.handoff = event.handoff === true;
         break;
       case "text":
         reply.text += event.text;

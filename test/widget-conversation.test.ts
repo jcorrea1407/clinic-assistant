@@ -15,7 +15,7 @@ const daniel = { ...priya, slug: "daniel-reyes", label: "Daniel Reyes, physiothe
 
 function answer(c: Conversation, question: string, reply: string) {
   const turn = c.ask(question);
-  c.apply(turn.reply, { type: "tier", tier: "question", practitioners: [] });
+  c.apply(turn.reply, { type: "tier", tier: "question", practitioners: [], handoff: false });
   c.apply(turn.reply, { type: "text", text: reply });
   c.apply(turn.reply, { type: "done", ended: false });
   return turn;
@@ -71,7 +71,7 @@ describe("Conversation", () => {
   it("ends on a red flag and starts over when cleared", () => {
     const c = new Conversation();
     const { reply } = c.ask("Chest pain");
-    c.apply(reply, { type: "tier", tier: "red-flag", practitioners: [] });
+    c.apply(reply, { type: "tier", tier: "red-flag", practitioners: [], handoff: false });
     c.apply(reply, { type: "text", text: "Call 911." });
     c.apply(reply, { type: "done", ended: true });
     expect(c.ended).toBe(true);
@@ -83,10 +83,10 @@ describe("Conversation", () => {
   it("suggests a practitioner for the handoff only when routing named exactly one", () => {
     const c = new Conversation();
     const one = c.ask("Jaw pain");
-    c.apply(one.reply, { type: "tier", tier: "concern", practitioners: [priya] });
+    c.apply(one.reply, { type: "tier", tier: "concern", practitioners: [priya], handoff: false });
     expect(c.suggestedPractitioner).toEqual(priya);
     const two = c.ask("Back pain");
-    c.apply(two.reply, { type: "tier", tier: "concern", practitioners: [priya, daniel] });
+    c.apply(two.reply, { type: "tier", tier: "concern", practitioners: [priya, daniel], handoff: false });
     expect(c.suggestedPractitioner).toBeUndefined();
     expect(c.lastQuestion).toBe("Back pain");
   });
@@ -101,7 +101,7 @@ describe("Conversation", () => {
   it("drops a turn's Book buttons when it ends in an error", () => {
     const c = new Conversation();
     const { reply } = c.ask("Back pain");
-    c.apply(reply, { type: "tier", tier: "concern", practitioners: [priya] });
+    c.apply(reply, { type: "tier", tier: "concern", practitioners: [priya], handoff: false });
     c.apply(reply, { type: "text", text: "Two people" });
     c.apply(reply, { type: "error", text: "Sorry, something went wrong." });
     expect(reply).toMatchObject({ failed: true, practitioners: [], text: "Sorry, something went wrong." });
@@ -119,7 +119,7 @@ describe("Conversation", () => {
   it("keeps a red flag's lock when its stream stops before done", () => {
     const c = new Conversation();
     const { reply } = c.ask("Chest pain");
-    c.apply(reply, { type: "tier", tier: "red-flag", practitioners: [] });
+    c.apply(reply, { type: "tier", tier: "red-flag", practitioners: [], handoff: false });
     c.apply(reply, { type: "text", text: "Call 911." });
     c.endIncomplete(reply, "Sorry, something went wrong.");
     expect(reply).toMatchObject({ text: "Call 911.", pending: false, failed: false });
