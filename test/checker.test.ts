@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksCrawler, findBookLinks, jsonLdTypes, runChecks, score, type SiteSnapshot } from "../src/checker/checks.js";
+import { blocksCrawler, findBookLinks, findFaqLinks, jsonLdTypes, runChecks, score, type SiteSnapshot } from "../src/checker/checks.js";
 import { SiteUnreachableError, snapshot } from "../src/checker/fetch.js";
 
 const NOW = new Date("2026-12-13T12:00:00Z");
@@ -22,6 +22,7 @@ const good = (overrides: Partial<SiteSnapshot> = {}): SiteSnapshot => ({
   robots: { status: 200, text: "User-agent: *\nDisallow: /admin\n" },
   llms: { status: 200, contentType: "text/plain; charset=utf-8", text: "# Good Clinic\n" },
   bookPage: { url: "https://good.example/book", html: '<iframe src="https://good.janeapp.com/"></iframe>' },
+  faqPage: null,
   ...overrides,
 });
 
@@ -95,6 +96,22 @@ describe("runChecks", () => {
     const onHome = good({ ...home(GOOD_HOME.replace("</body>", '<a href="https://good.cliniko.com/bookings">x</a></body>')), bookPage: null });
     expect(statusOf(onHome, "booking")).toBe("pass");
   });
+
+  it("finds FAQ schema on the homepage or the FAQ page it links to", () => {
+    const noFaqHome = home(GOOD_HOME.replace(', { "@type": "FAQPage" }', "").replace(',{"@type":"FAQPage"}', ""));
+    const faqPage = (html: string) => ({ faqPage: { url: "https://good.example/faq", html } });
+    const check = (site: SiteSnapshot) => runChecks(site, NOW).find((r) => r.id === "faq-schema")!;
+
+    expect(check(good({ ...noFaqHome })).reason).toBe("No FAQPage JSON-LD on the homepage, and no FAQ page linked.");
+    expect(check(good({ ...noFaqHome, ...faqPage(ld({ "@type": "FAQPage", mainEntity: [] })) }))).toMatchObject({
+      status: "pass",
+      reason: "JSON-LD marks up the FAQ on https://good.example/faq.",
+    });
+    const unmarked = check(good({ ...noFaqHome, ...faqPage("<details>Do I need a referral?</details>") }));
+    expect(unmarked).toMatchObject({ status: "fail", reason: "No FAQPage JSON-LD on the homepage or https://good.example/faq." });
+    // Commented-out markup doesn't count, as on the homepage.
+    expect(check(good({ ...noFaqHome, ...faqPage(`<!-- ${ld({ "@type": "FAQPage" })} -->`) })).status).toBe("fail");
+  });
 });
 
 describe("blocksCrawler", () => {
@@ -130,6 +147,19 @@ describe("findBookLinks", () => {
       '<a href="https://google.com/reserve">Book</a><a href="/about">About</a>' +
       '<a href="http://x.example/visit#top"><span>Book an appointment</span></a><a href="mailto:a@b.c">Book by email</a>';
     expect(findBookLinks(html, "https://www.x.example/")).toEqual(["http://x.example/visit", "https://google.com/reserve"]);
+  });
+});
+
+describe("findFaqLinks", () => {
+  it("finds FAQ links by address or words, and not other questions", () => {
+    const html =
+      '<a href="/faq">Help</a><a href="/patients">Frequently asked questions</a>' +
+      '<a href="/faqs/">FAQs</a><a href="/contact">Questions? Contact us</a><a href="/faqtory">x</a>';
+    expect(findFaqLinks(html, "https://x.example/")).toEqual([
+      "https://x.example/faq",
+      "https://x.example/patients",
+      "https://x.example/faqs/",
+    ]);
   });
 });
 
@@ -217,6 +247,20 @@ describe("snapshot", () => {
     expect(site.robots?.status).toBe(200);
     expect(site.llms?.status).toBe(404);
     expect(site.bookPage).toEqual({ url: "https://good.example/book", html: "https://good.example/book\njaneapp.com" });
+    expect(site.faqPage).toBeNull();
+  });
+
+  it("reads the first same-site FAQ page that loads, skipping off-site and homepage links", async () => {
+    const html = GOOD_HOME.replace(
+      "</body>",
+      '<a href="https://other.example/faq">FAQ</a><a href="#faq">FAQ</a><a href="/faq-old">FAQ</a><a href="/faq">FAQ</a></body>',
+    );
+    const site = await snapshot(
+      "https://good.example/",
+      fakeFetch({ "https://good.example/": { body: html }, "https://good.example/faq": { body: "faq page" } }),
+    );
+    // /faq-old is a 404, so /faq is next; other.example and #faq are never fetched.
+    expect(site.faqPage).toEqual({ url: "https://good.example/faq", html: "faq page" });
   });
 
   it("refuses a bot wall and an error page", async () => {

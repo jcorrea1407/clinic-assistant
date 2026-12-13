@@ -1,14 +1,17 @@
-import { bookingTool, findBookLinks, siteHost, type SiteSnapshot } from "./checks.js";
+import { bookingTool, findBookLinks, findFaqLinks, siteHost, type SiteSnapshot } from "./checks.js";
 
 // Fetches what the checks read, the way the niche scan did: the homepage
 // (following redirects), /robots.txt, /llms.txt and the Book page the homepage
-// links to, with a standard desktop browser user agent.
+// links to, with a standard desktop browser user agent. It also reads the FAQ
+// page the homepage links to, which the scan didn't, for FAQ schema kept there.
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const TIMEOUT_MS = 15_000;
 /** Book links tried before giving up, so one odd link doesn't hide the real one. */
 const MAX_BOOK_PAGES = 3;
+/** FAQ links tried before giving up. */
+const MAX_FAQ_PAGES = 2;
 
 /**
  * Challenge pages that can come back with a 2xx status (SiteGround, Cloudflare).
@@ -108,11 +111,24 @@ export async function snapshot(input: string, fetchFn: Fetch = fetch): Promise<S
     }
   }
 
+  // The first same-site FAQ page that loads. An off-site FAQ isn't this site's
+  // markup, and a link back to the homepage (#faq) adds nothing.
+  let faqPage: SiteSnapshot["faqPage"] = null;
+  const faqLinks = findFaqLinks(home.text, home.url).filter((u) => siteHost(u) === host && u !== home.url);
+  for (const link of faqLinks.slice(0, MAX_FAQ_PAGES)) {
+    const page = await optional(link, fetchFn);
+    if (page && page.status < 400) {
+      faqPage = { url: link, html: page.text };
+      break;
+    }
+  }
+
   return {
     url: home.url,
     home: { status: home.status, html: home.text },
     robots: robots && { status: robots.status, text: robots.text },
     llms: llms && { status: llms.status, contentType: llms.contentType, text: llms.text },
     bookPage,
+    faqPage,
   };
 }

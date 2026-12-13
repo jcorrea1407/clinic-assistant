@@ -21,6 +21,8 @@ export interface SiteSnapshot {
   llms: { status: number; contentType: string; text: string } | null;
   /** The Book or Appointment page the homepage links to, if any. */
   bookPage: { url: string; html: string } | null;
+  /** The same-site FAQ page the homepage links to, if any: clinics often keep FAQ schema there. */
+  faqPage: { url: string; html: string } | null;
 }
 
 /** Self-serve booking tools the scan counted. A plain contact form doesn't count. */
@@ -282,10 +284,22 @@ export function runChecks(site: SiteSnapshot, now: Date = new Date()): CheckResu
       ? result("local-business", "LocalBusiness schema", "pass", `JSON-LD says what the business is: ${business}.${broken}`)
       : result("local-business", "LocalBusiness schema", "fail", `No LocalBusiness-type JSON-LD.${broken}`),
   );
+  const isFaq = (t: string) => /FAQPage$/i.test(t);
+  const faqPage = site.faqPage;
+  const faqOnPage = faqPage !== null && jsonLdTypes(faqPage.html.replace(/<!--[\s\S]*?-->/g, " ")).types.some(isFaq);
   results.push(
-    types.some((t) => /FAQPage$/i.test(t))
+    types.some(isFaq)
       ? result("faq-schema", "FAQ schema", "pass", "JSON-LD marks up an FAQ.")
-      : result("faq-schema", "FAQ schema", "fail", "No FAQPage JSON-LD on the homepage."),
+      : faqOnPage
+        ? result("faq-schema", "FAQ schema", "pass", `JSON-LD marks up the FAQ on ${faqPage.url}.`)
+        : result(
+            "faq-schema",
+            "FAQ schema",
+            "fail",
+            faqPage
+              ? `No FAQPage JSON-LD on the homepage or ${faqPage.url}.`
+              : "No FAQPage JSON-LD on the homepage, and no FAQ page linked.",
+          ),
   );
 
   const llms = site.llms;
@@ -355,14 +369,19 @@ export const siteHost = (url: string) => new URL(url).hostname.replace(/^www\./i
  * Every Book or Appointment link on the page, resolved and de-duplicated, with
  * same-site pages first (by host, ignoring www. and http or https).
  */
-export function findBookLinks(html: string, base: string): string[] {
+export const findBookLinks = (html: string, base: string) => findLinks(html, base, /\bbook|appointment/i);
+
+/** Every FAQ link on the page, the same way: by its address or its words. */
+export const findFaqLinks = (html: string, base: string) => findLinks(html, base, /\bfaqs?\b|frequently[\s-]+asked/i);
+
+function findLinks(html: string, base: string, match: RegExp): string[] {
   const found: string[] = [];
   // href quoted either way, or unquoted as minifiers leave it.
   for (const m of visibleHtml(html).matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))[^>]*>([\s\S]*?)<\/a>/gi)) {
     const href = m[1] ?? m[2] ?? m[3];
     const label = m[4];
     const words = `${href} ${label!.replace(/<[^>]+>/g, " ")}`;
-    if (!/\bbook|appointment/i.test(words)) continue;
+    if (!match.test(words)) continue;
     try {
       const url = new URL(href!, base);
       url.hash = "";
