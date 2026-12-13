@@ -221,11 +221,12 @@ Locally, put `ANTHROPIC_API_KEY` in `.env` (gitignored; never in `.env.example`,
 
 Webflow only accepts an uploaded `llms.txt` (the API can't set it below Enterprise), and doesn't publish it on a `webflow.io` address. To upload it once the site is on a site plan:
 
-1. Run `npm run llms -- <client> --live` and read the file through.
-2. In Webflow, open **Site settings → SEO → llms.txt** and upload `out/<client>/llms.txt`.
-3. Publish the site, then open `https://<domain>/llms.txt` to check it's the new file.
+1. Check that `site.url` in `clients/<client>/config.ts` is the live domain, not the `webflow.io` staging address, or every link points at staging.
+2. Run `npm run llms -- <client> --live` and read the file through.
+3. In Webflow, open **Site settings → SEO → llms.txt** and upload `out/<client>/llms.txt`.
+4. Publish the site, then open `https://<domain>/llms.txt` to check it's the new file.
 
-Do it again whenever the facts change, and update `site.url` in the client's config when the site moves to its own domain.
+Do it again whenever the facts change.
 
 ### Deploying
 

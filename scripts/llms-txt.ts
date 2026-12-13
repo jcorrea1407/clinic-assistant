@@ -26,6 +26,10 @@ if (!client) {
 }
 
 let facts = client.facts;
+if (live && client.config.facts.kind !== "webflow") {
+  console.error(`${client.config.id} has no live source: its facts are bundled. Drop --live.`);
+  process.exit(1);
+}
 if (live) {
   const current = await liveFactsFor(client).current();
   if (current.from !== "webflow" || current.lastLoadFailed) {

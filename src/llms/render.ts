@@ -16,8 +16,9 @@ export interface SiteLinks {
   practitionerPath: string;
 }
 
-/** Clinic-fact categories left out: the red-flag script is the assistant's wording, not a fact. */
+/** Left out: the red-flag script is the assistant's wording, not a fact, whatever its category. */
 const SKIPPED_CATEGORIES = new Set(["safety"]);
+const SKIPPED_FACTS = new Set(["red-flag-message"]);
 
 /** Facts that open the file instead of appearing in the list. */
 const LEAD = ["services", "concept-notice"];
@@ -25,17 +26,34 @@ const LEAD = ["services", "concept-notice"];
 /** Webflow and llms.txt readers both expect UTF-8 well under this. */
 export const MAX_BYTES = 100 * 1024;
 
-/** One line of plain text: whitespace collapsed, Markdown characters escaped. */
+/** One line of plain text: whitespace collapsed, Markdown characters and HTML entities escaped. */
 function md(value: string): string {
   return value
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/[\\`*_[\]<>#|]/g, (c) => `\\${c}`);
+    .replace(/[\\`*_[\]<>#|]/g, (c) => `\\${c}`)
+    .replace(/&(?=#?\w+;)/g, "\\&");
 }
+
+/** Text that starts a line: also escapes what would make it a list item, a rule or a heading underline. */
+function block(value: string): string {
+  return md(value)
+    .replace(/^(\d+)([.)])/, "$1\\$2")
+    .replace(/^([-+=])/, "\\$1");
+}
+
+/** One field as a sentence, so two fields never run together. */
+function sentence(value: string): string {
+  const s = md(value);
+  return /[.?!:]$/.test(s) ? s : `${s}.`;
+}
+
+/** encodeURIComponent leaves ( and ) alone, but either can end a Markdown link. */
+const URL_ESCAPES: Record<string, string> = { "(": "%28", ")": "%29", "<": "%3C", ">": "%3E" };
 
 /** A URL safe inside Markdown's (…): the characters that would end it are encoded. */
 function href(url: string): string {
-  return url.replace(/[()\s<>]/g, (c) => encodeURIComponent(c));
+  return url.replace(/[()<>\s]/g, (c) => URL_ESCAPES[c] ?? encodeURIComponent(c));
 }
 
 const link = (text: string, url: string) => `[${md(text)}](${href(url)})`;
@@ -73,15 +91,18 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
   const services = fact("services");
   if (services) out.push(`> ${md(services)}`, "");
   const notice = fact("concept-notice");
-  if (notice) out.push(md(notice), "");
+  if (notice) out.push(block(notice), "");
 
   // One section per clinic-fact category, in the sheet's order.
-  const listed = c.clinicFacts.filter((f) => !SKIPPED_CATEGORIES.has(f.category) && !LEAD.includes(f.slug));
+  const listed = c.clinicFacts.filter(
+    (f) => !SKIPPED_CATEGORIES.has(f.category) && !SKIPPED_FACTS.has(f.slug) && !LEAD.includes(f.slug),
+  );
   for (const [category, lines] of byCategory(listed)) {
     out.push(`## ${md(label(category))}`, "");
     for (const f of lines) {
-      // A price's name usually says its length already ("… (60 min)").
-      const minutes = f.minutes === null || f.name.includes(`${f.minutes} min`) ? "" : ` (${f.minutes} minutes)`;
+      // A price's name usually says its length already ("… (60 min)", "60-min").
+      const says = f.minutes !== null && new RegExp(`(?<!\\d)${f.minutes}\\s?-?min`, "i").test(f.name);
+      const minutes = f.minutes === null || says ? "" : ` (${f.minutes} minutes)`;
       out.push(`- ${md(f.name)}: ${md(f.value)}${minutes}${source(f)}`);
     }
     out.push("");
@@ -96,9 +117,9 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
       .filter((p) => p !== undefined)
       .map((p) => `${practitionerName(p)} (${p.displayTitle})`);
     out.push(
-      `- ${titled(concern.name, page(site?.concernPath ?? "", concern.slug))}: ${md(concern.summary)}` +
-        ` Common examples: ${md(concern.commonExamples)}` +
-        ` Start with: ${md(concern.startWith)}` +
+      `- ${titled(concern.name, page(site?.concernPath ?? "", concern.slug))}: ${sentence(concern.summary)}` +
+        ` Common examples: ${sentence(concern.commonExamples)}` +
+        ` Start with: ${sentence(concern.startWith)}` +
         ` Who treats it: ${md(who.join(", "))}.`,
     );
   }
@@ -107,15 +128,15 @@ export function renderLlmsTxt(facts: PublicFactSheet, site?: SiteLinks): string 
   out.push("## Practitioners", "");
   for (const p of c.practitioners) {
     out.push(
-      `- ${titled(practitionerName(p), page(site?.practitionerPath ?? "", p.slug))}: ${md(p.displayTitle)}.` +
-        ` ${md(p.areasOfPractice)} ${md(p.bio)} Languages: ${md(p.languages)}.`,
+      `- ${titled(practitionerName(p), page(site?.practitionerPath ?? "", p.slug))}: ${sentence(p.displayTitle)}` +
+        ` ${sentence(p.areasOfPractice)} ${sentence(p.bio)} Languages: ${sentence(p.languages)}`,
     );
   }
   out.push("");
 
   if (c.faq.length > 0) {
     out.push("## FAQ", "");
-    for (const q of c.faq) out.push(`- ${md(q.name)} ${md(q.answer)}${source(q)}`);
+    for (const q of c.faq) out.push(`- ${md(q.name)} ${sentence(q.answer)}${source(q)}`);
     out.push("");
   }
 

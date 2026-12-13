@@ -106,6 +106,42 @@ describe("llms.txt", () => {
     expect(out).toContain("Line one \\#\\# Not a heading \\[link\\](https://evil.example) \\*bold\\*");
   });
 
+  it("encodes a source URL's parentheses so the link isn't cut short", () => {
+    const sheet = structuredClone(factSheet);
+    const gst = sheet.collections.clinicFacts.find((f) => f.slug === "gst-physio-chiro")!;
+    gst.sourceUrl = "https://example.ca/doc_(a)?id=b)c";
+    expect(renderLlmsTxt(parseFactSheet(sheet), site)).toContain("(https://example.ca/doc_%28a%29?id=b%29c)");
+  });
+
+  it("leaves out the red-flag script even if it's moved to another category", () => {
+    const sheet = structuredClone(factSheet);
+    const redFlag = sheet.collections.clinicFacts.find((f) => f.slug === "red-flag-message")!;
+    redFlag.category = "policies";
+    expect(plain(renderLlmsTxt(parseFactSheet(sheet), site))).not.toContain(redFlag.value);
+  });
+
+  it("keeps the concept notice a paragraph, and escapes HTML entities", () => {
+    const sheet = structuredClone(factSheet);
+    const notice = sheet.collections.clinicFacts.find((f) => f.slug === "concept-notice")!;
+    notice.value = "1. Concept &lt;b&gt; only";
+    expect(renderLlmsTxt(parseFactSheet(sheet), site)).toContain("\n1\\. Concept \\&lt;b\\&gt; only\n");
+  });
+
+  it("matches a price's minutes as a whole number", () => {
+    const sheet = structuredClone(factSheet);
+    const price = sheet.collections.clinicFacts.find((f) => f.slug === "price-massage-60")!;
+    price.name = "Massage (160 min package)";
+    expect(renderLlmsTxt(parseFactSheet(sheet), site)).toContain("$115 (60 minutes)");
+    price.name = "Massage (60-min)";
+    expect(renderLlmsTxt(parseFactSheet(sheet), site)).toContain("- Massage (60-min): $115\n");
+  });
+
+  it("ends each field as a sentence, so fields don't run together", () => {
+    const sheet = structuredClone(factSheet);
+    sheet.collections.concerns[0]!.commonExamples = "Low back pain, whiplash";
+    expect(renderLlmsTxt(parseFactSheet(sheet), site)).toContain("Common examples: Low back pain, whiplash. Start with:");
+  });
+
   it("is UTF-8 and under 100 KB", () => {
     const bytes = Buffer.from(text, "utf8");
     expect(bytes.length).toBeLessThan(MAX_BYTES);
