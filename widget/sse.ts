@@ -58,7 +58,9 @@ function isChatEvent(value: unknown): value is ChatEvent {
   const v = value as Record<string, unknown>;
   switch (v.type) {
     case "tier":
-      return typeof v.tier === "string" && Array.isArray(v.practitioners);
+      return (
+        typeof v.tier === "string" && Array.isArray(v.practitioners) && (v.handoff === undefined || typeof v.handoff === "boolean")
+      );
     case "text":
     case "replace":
     case "error":

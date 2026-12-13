@@ -25,7 +25,12 @@ export interface PractitionerLink {
 }
 
 export type ChatEvent =
-  | { type: "tier"; tier: Tier; practitioners: PractitionerLink[] }
+  /**
+   * `handoff`: the reply passes the question to the front desk, so the widget
+   * shows an "Ask the front desk" button under it. Set by the server, never by
+   * the model's wording, so the button and the text always agree.
+   */
+  | { type: "tier"; tier: Tier; practitioners: PractitionerLink[]; handoff: boolean }
   | { type: "text"; text: string }
   /** Replaces all text sent so far this turn: the reply was declined or stopped before finishing (a fixed message), or `""` when a fallback model takes over. */
   | { type: "replace"; text: string }
@@ -79,6 +84,8 @@ export function classificationSchema(facts: PublicFactSheet) {
     concern: z.enum(concerns).nullable().catch(null),
     /** Lenient the same way: a bad topic only loses the source label. */
     topic: z.enum(categories).nullable().catch(null),
+    /** A question the prompt says always goes to the front desk. Missing or bad reads as false. */
+    frontDesk: z.boolean().catch(false),
   });
 }
 
@@ -99,8 +106,10 @@ concern: the slug of the concern from the fact sheet that the message is about, 
 
 topic: only for a "question" that the fact sheet answers: the "category" of the clinic fact or FAQ that holds the answer. null if the fact sheet doesn't answer it, if it's off-topic, or for any other tier. The categories: ${topics(facts).join(", ")}.
 
+frontDesk: true only for a "question" that the system prompt says to always hand to the front desk instead of answering (its "Always hand these to the front desk" list). false otherwise.
+
 Answer with only this JSON object, no code fence and no other text:
-{"tier": "red-flag" | "advice-request" | "concern" | "question", "concern": "<slug>" | null, "topic": "<category>" | null}`;
+{"tier": "red-flag" | "advice-request" | "concern" | "question", "concern": "<slug>" | null, "topic": "<category>" | null, "frontDesk": true | false}`;
 }
 
 /** The schema guarantees the fact exists and has minutes. */
@@ -131,22 +140,51 @@ export function practitionersFor(facts: PublicFactSheet, concernSlug: string | n
 // Booking buttons appear only when the note lists practitioners. Every other
 // note says so, or the model points the visitor to buttons that aren't there
 // (the most common failure in the model comparison, portfolio #76).
-const NO_BUTTONS =
-  "No booking buttons are shown with this reply, so don't mention buttons. If the visitor wants to book, offer to pass a question to the front desk.";
+const NO_BOOKING = "No booking buttons are shown with this reply, so don't mention booking buttons.";
 
-function replyNote(tier: Exclude<Tier, "red-flag">, practitioners: PractitionerLink[], concern: string | null): string {
+// The handoff is a button the widget shows, so the model points to it instead
+// of offering to "pass it on" itself, which left visitors looking for a way to
+// accept (portfolio #74 follow-up).
+const ASK_BUTTON =
+  'An "Ask the front desk" button is shown under this reply. To pass the question on, tell the visitor to use that button. Never ask for their name, email or phone in the chat.';
+const ASK_LINK =
+  'If the visitor wants to book, or the fact sheet turns out not to answer it, say they can use "Ask the front desk" under the message box.';
+
+/** The reply passes the question to the front desk: nothing to book, and nothing the facts can answer. */
+export function isHandoff(
+  tier: Exclude<Tier, "red-flag">,
+  practitioners: PractitionerLink[],
+  topic: string | null,
+  frontDesk: boolean,
+): boolean {
+  if (practitioners.length > 0) return false;
+  return tier !== "question" || topic === null || frontDesk;
+}
+
+function replyNote(
+  tier: Exclude<Tier, "red-flag">,
+  practitioners: PractitionerLink[],
+  concern: string | null,
+  handoff: boolean,
+  frontDesk: boolean,
+): string {
   const list = practitioners.map((p) => `- ${p.label}`).join("\n");
   switch (tier) {
     case "concern":
       return practitioners.length
         ? `This message is a concern ("${concern}"). The practitioners for it, shown to the visitor as booking buttons:\n${list}`
-        : `This message is a concern that doesn't match any concern in the fact sheet. Say you can't assess symptoms, and offer to pass the question to the front desk. ${NO_BUTTONS}`;
+        : `This message is a concern that doesn't match any concern in the fact sheet. Say you can't assess symptoms, then point to the front desk. ${NO_BOOKING} ${ASK_BUTTON}`;
     case "advice-request":
       return practitioners.length
         ? `This message asks for treatment advice. Decline, then offer booking. The practitioners for it ("${concern}"), shown as booking buttons:\n${list}`
-        : `This message asks for treatment advice. Decline, then offer to pass a question to the front desk. ${NO_BUTTONS}`;
+        : `This message asks for treatment advice. Decline, then point to the front desk. ${NO_BOOKING} ${ASK_BUTTON}`;
     case "question":
-      return `This message is a question. Answer it from the fact sheet only. ${NO_BUTTONS}`;
+      if (frontDesk) {
+        return `This message is a question the system prompt says to always hand to the front desk. Don't answer it. ${NO_BOOKING} ${ASK_BUTTON}`;
+      }
+      return handoff
+        ? `This message is a question the fact sheet doesn't answer. Say you don't know, and point to the front desk. ${NO_BOOKING} ${ASK_BUTTON}`
+        : `This message is a question. Answer it from the fact sheet only. ${NO_BOOKING} ${ASK_LINK}`;
   }
 }
 
@@ -170,7 +208,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
 
   // "Then stop": once the fixed message has been shown, the conversation is over.
   if (messages.some((m) => m.role === "assistant" && m.content === redFlagMessage)) {
-    yield { type: "tier", tier: "red-flag", practitioners: [] };
+    yield { type: "tier", tier: "red-flag", practitioners: [], handoff: false };
     yield { type: "text", text: redFlagMessage };
     yield { type: "done", ended: true };
     return;
@@ -190,16 +228,17 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
     return;
   }
 
-  const { tier, concern, topic } = classification.value;
+  const { tier, concern, topic, frontDesk } = classification.value;
   if (tier === "red-flag") {
-    yield { type: "tier", tier, practitioners: [] };
+    yield { type: "tier", tier, practitioners: [], handoff: false };
     yield { type: "text", text: redFlagMessage };
     yield { type: "done", ended: true };
     return;
   }
 
   const practitioners = tier === "question" ? [] : practitionersFor(facts, concern);
-  yield { type: "tier", tier, practitioners };
+  const handoff = isHandoff(tier, practitioners, topic, frontDesk);
+  yield { type: "tier", tier, practitioners, handoff };
 
   // The label says the reply came from the facts, so it goes only on a reply
   // that finished cleanly: not declined, cut short, stopped for any other reason, or failed.
@@ -210,7 +249,7 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
     for await (const event of provider.stream({
       system: systemPrompt,
       messages,
-      note: replyNote(tier, practitioners, concern),
+      note: replyNote(tier, practitioners, concern, handoff, frontDesk),
     })) {
       if (event.type === "text") {
         yield event;
@@ -219,7 +258,8 @@ export async function* runTurn(input: TurnInput): AsyncGenerator<ChatEvent> {
         yield { type: "replace", text: "" };
       } else {
         onUsage?.("reply", event.usage);
-        if (event.stopReason === "end_turn" && tier === "question") source = topic;
+        // A handed-off question isn't answered from the facts, so it gets no source label.
+        if (event.stopReason === "end_turn" && tier === "question" && !handoff) source = topic;
         if (event.stopReason === "refusal") yield { type: "replace", text: declined };
         // Any other unfinished answer can mislead (half a price list), so it never stands.
         else if (event.stopReason !== "end_turn") yield { type: "replace", text: cutShort };

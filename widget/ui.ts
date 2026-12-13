@@ -628,6 +628,16 @@ export class AssistantWidget {
       );
       ask.addEventListener("click", () => this.goTo("handoff"));
       node.append(h("div", { class: "practitioners" }, rows), ask);
+    } else if (!reply.pending && !reply.failed && reply.handoff) {
+      // The reply points here (src/chat/turn.ts, ASK_BUTTON), so the way on sits right under it.
+      const ask = h(
+        "button",
+        { type: "button", class: "link-body stagger", style: "--i: 0" },
+        `${this.config.handoff.title} `,
+        h("span", { "aria-hidden": "true" }, "→"),
+      );
+      ask.addEventListener("click", () => this.goTo("handoff"));
+      node.append(ask);
     }
   }
 

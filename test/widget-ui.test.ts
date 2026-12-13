@@ -95,6 +95,40 @@ describe("the widget", () => {
     vi.restoreAllMocks();
   });
 
+  it("puts Ask the front desk under a handed-off reply, and opens the form with the question", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [], handoff: true },
+        { type: "text", text: "I don't know that. Use Ask the front desk below and they'll reply." },
+        { type: "done", ended: false },
+      ]),
+    );
+    widget.open();
+    $<HTMLTextAreaElement>("textarea").value = "Can I bring my dog?";
+    $<HTMLFormElement>("form.composer").requestSubmit();
+    await vi.waitFor(() => expect(root.querySelector(".assistant button.link-body")).not.toBeNull());
+    const ask = $<HTMLButtonElement>(".assistant button.link-body");
+    expect(ask.textContent).toBe("Ask the front desk →");
+    ask.click();
+    expect($<HTMLTextAreaElement>("form.form textarea").value).toBe("Can I bring my dog?");
+    vi.restoreAllMocks();
+  });
+
+  it("shows no button in the reply without the handoff flag (an older server)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      sse([
+        { type: "tier", tier: "question", practitioners: [] },
+        { type: "text", text: "We're open 7 to 8." },
+        { type: "done", ended: false, topic: "hours" },
+      ]),
+    );
+    widget.open();
+    root.querySelectorAll<HTMLButtonElement>(".suggestion")[0]!.click();
+    await vi.waitFor(() => expect(root.querySelector(".source")).not.toBeNull());
+    expect(root.querySelector(".assistant button.link-body")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it("shows no source label when the reply has no topic", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       sse([

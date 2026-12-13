@@ -17,6 +17,8 @@ export interface AssistantItem {
   text: string;
   tier: Tier | null;
   practitioners: PractitionerLink[];
+  /** The server passed this to the front desk: show "Ask the front desk" under the reply. */
+  handoff: boolean;
   /** Waiting for the reply, or still streaming it. */
   pending: boolean;
   /** The turn failed; `text` is the fixed failure message. Left out of the history sent back. */
@@ -70,6 +72,7 @@ export class Conversation {
       text: "",
       tier: null,
       practitioners: [],
+      handoff: false,
       pending: true,
       failed: false,
       topic: null,
@@ -84,6 +87,8 @@ export class Conversation {
       case "tier":
         reply.tier = event.tier;
         reply.practitioners = event.practitioners;
+        // An older server sends no flag: no button, as before.
+        reply.handoff = event.handoff === true;
         break;
       case "text":
         reply.text += event.text;
