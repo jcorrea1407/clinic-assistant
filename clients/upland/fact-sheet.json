@@ -17,7 +17,8 @@
     "research": "Public rules: docs/reports/alberta-clinic-rules.md (#69). Price ranges: docs/reports/nw-calgary-clinic-prices.md. Both gitignored.",
     "wordmark": "The nav and footer show the clinic's logo file if it has one (an image field, with a compact version for wide logos), otherwise the short name over the optional descriptor (ADR 0004). Upland has no logo file, so it uses the name.",
     "categories": {
-      "site": "Clinic facts for the website only (wordmark, footer links). The assistant never sees them."
+      "site": "Clinic facts for the website only (wordmark, footer links, the About page's story note, the Privacy page's date). The assistant never sees them.",
+      "privacy": "What the site and the assistant do with a visitor's information. The Privacy page and the assistant read the same lines."
     },
     "stand-in": "Upland books nothing: Book buttons and social links go to one on-site stand-in page, /book, which reads ?with=<practitioner> or ?from=<network> to name where the visitor came from (ADR 0003)."
   },
@@ -84,6 +85,30 @@
         "internalNote": null
       },
       {
+        "name": "Approach",
+        "slug": "approach",
+        "category": "about",
+        "value": "Our physiotherapists and chiropractor start every first visit with an assessment, and explain what they find and your options before any treatment. Our massage therapists ask what you'd like from the session first.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": null
+      },
+      {
+        "name": "Organised by concern",
+        "slug": "organised-by-concern",
+        "category": "about",
+        "value": "Upland is organised around what's bothering you, not treatment names. Tell us where it hurts, and we'll point you to the right practitioner.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": null
+      },
+      {
         "name": "Address",
         "slug": "address",
         "category": "location",
@@ -142,6 +167,18 @@
         "sourceUrl": null,
         "reviewBy": null,
         "internalNote": "Site only: the footer's Follow row. Upland has no real accounts, so this goes to the on-site stand-in page (ADR 0003). A real clinic puts its own Facebook URL here. The Follow row is hidden when a clinic has no social links."
+      },
+      {
+        "name": "Our story",
+        "slug": "story-note",
+        "category": "site",
+        "value": "Concept site: a real clinic tells its own story here. Who started it, when, and why.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "The About page's \"Our story\" slot. A real clinic replaces it with its own story (#137)."
       },
       {
         "name": "Reply time",
@@ -490,6 +527,102 @@
         "sourceUrl": null,
         "reviewBy": null,
         "internalNote": null
+      },
+      {
+        "name": "Website",
+        "slug": "privacy-site",
+        "category": "privacy",
+        "value": "Upland's website has no accounts and no analytics or advertising trackers. Its only form is the assistant's message to the front desk.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": null
+      },
+      {
+        "name": "Chat with the assistant",
+        "slug": "privacy-chat",
+        "category": "privacy",
+        "value": "Upland doesn't store your chat with the assistant: it's gone when you reload or leave the page. To write each reply, your messages are sent to OpenAI, which may keep them for up to 30 days to check for misuse. The assistant runs on Vercel, whose logs record usage counts and request details such as your IP address, but not your messages.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "clinic-assistant sends store: false (src/model/openai.ts), so only OpenAI's abuse-monitoring log applies: https://developers.openai.com/api/docs/guides/your-data. Checked 2026-12-14 (#137)."
+      },
+      {
+        "name": "Before you type",
+        "slug": "privacy-chat-tip",
+        "category": "privacy",
+        "value": "The assistant only needs to know what's bothering you. Please leave out your health card number and medical history. The front desk can take those by phone.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": null
+      },
+      {
+        "name": "Messages to the front desk",
+        "slug": "privacy-front-desk",
+        "category": "privacy",
+        "value": "If you send a question to the front desk through the assistant, your question, name, contact details, preferred time and any practitioner the assistant suggested are emailed to the front desk, and only after you agree. The email is sent through Resend, which keeps a copy for 30 days.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "Resend's retention on standard plans: https://resend.com/docs/knowledge-base/account-quotas-and-limits. Checked 2026-12-14 (#137)."
+      },
+      {
+        "name": "Cookies",
+        "slug": "privacy-cookies",
+        "category": "privacy",
+        "value": "The site sets one cookie: a security cookie from Cloudflare, which runs the site's hosting. It doesn't follow you to other sites.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "The cookie is _cfuvid. Staging loads no analytics or trackers. Checked 2026-12-14 (#137)."
+      },
+      {
+        "name": "Fonts",
+        "slug": "privacy-fonts",
+        "category": "privacy",
+        "value": "The site's fonts load from Google Fonts, so Google receives your IP address when a page loads.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": null
+      },
+      {
+        "name": "Privacy questions",
+        "slug": "privacy-contact",
+        "category": "privacy",
+        "value": "Questions about your information? Ask the front desk by phone or email.",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": null
+      },
+      {
+        "name": "Privacy page last updated",
+        "slug": "privacy-updated",
+        "category": "site",
+        "value": "14 December 2026",
+        "minutes": null,
+        "kind": "clinic-policy",
+        "sourceTitle": null,
+        "sourceUrl": null,
+        "reviewBy": null,
+        "internalNote": "Shown after \"Last updated\" at the foot of the Privacy page. Change it whenever a privacy line changes."
       },
       {
         "name": "Red-flag message",

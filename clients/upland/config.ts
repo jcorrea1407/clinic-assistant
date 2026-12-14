@@ -73,5 +73,7 @@ export default {
     practitionerPath: "/practitioners/",
   },
   // Chosen by the model comparison (portfolio #76, eval/RESULTS.md). Needs OPENAI_API_KEY.
+  // The privacy-chat fact names this provider: change it with this, in fact-sheet.json
+  // and in the Webflow CMS (the live copy visitors see).
   model: { provider: "openai", id: "gpt-6.2-sol", effort: "low" },
 } satisfies ClientConfigInput;

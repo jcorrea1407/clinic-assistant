@@ -70,7 +70,7 @@ describe("POST /api/handoff", () => {
     expect(email.replyTo).toBe(visitor.email);
     expect(email.subject).toBe("[Dr. Priya Nair, chiropractor] Website question from Sam Visitor");
     for (const value of [visitor.question, visitor.phone, visitor.preferredTime]) expect(email.text).toContain(value);
-    expect(email.text).toContain("Sent with the visitor's consent by the website assistant. Not stored.");
+    expect(email.text).toContain("Sent with the visitor's consent by the website assistant. The website keeps no copy.");
   });
 
   it("logs only the client, the outcome and the email id", async () => {
