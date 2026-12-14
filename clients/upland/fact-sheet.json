@@ -532,7 +532,7 @@
         "name": "Website",
         "slug": "privacy-site",
         "category": "privacy",
-        "value": "Upland's website has no forms, no accounts, and no analytics or advertising trackers.",
+        "value": "Upland's website has no accounts and no analytics or advertising trackers. Its only form is the assistant's message to the front desk.",
         "minutes": null,
         "kind": "clinic-policy",
         "sourceTitle": null,

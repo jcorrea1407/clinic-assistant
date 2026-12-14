@@ -39,7 +39,7 @@ export function buildHandoffEmail(args: {
       howToReply,
       "",
       "--",
-      "Sent with the visitor's consent by the website assistant. Not stored.",
+      "Sent with the visitor's consent by the website assistant. The website keeps no copy.",
     ].join("\n"),
   };
 }

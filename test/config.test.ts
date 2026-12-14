@@ -11,6 +11,13 @@ describe("client config", () => {
     expect(clients[0]!.config.model).toEqual({ provider: "openai", id: "gpt-6.2-sol", effort: "low" });
   });
 
+  it("names Upland's model provider in its privacy-chat fact", async () => {
+    const [client] = await loadAllClients();
+    const names: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic" };
+    const chat = upland.facts.fallback.collections.clinicFacts.find((f) => f.slug === "privacy-chat")!;
+    expect(chat.value).toContain(names[client!.config.model.provider]);
+  });
+
   it("rejects a malformed front-desk inbox and names the client", async () => {
     await expect(loadClient(config({ frontDeskInbox: "front desk" }))).rejects.toThrow(
       /Config for upland is invalid:[\s\S]*frontDeskInbox/,

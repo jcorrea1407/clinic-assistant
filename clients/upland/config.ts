@@ -73,5 +73,6 @@ export default {
     practitionerPath: "/practitioners/",
   },
   // Chosen by the model comparison (portfolio #76, eval/RESULTS.md). Needs OPENAI_API_KEY.
+  // The privacy-chat fact names this provider: change both together.
   model: { provider: "openai", id: "gpt-6.2-sol", effort: "low" },
 } satisfies ClientConfigInput;
