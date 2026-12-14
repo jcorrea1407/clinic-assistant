@@ -152,6 +152,12 @@ describe("site-only clinic facts", () => {
     expect(() => parseFactSheet(s)).toThrow('"tiktok" must be an on-site path starting with "/" or an https URL');
   });
 
+  it("checks a site-only slug named like an object property as a link", () => {
+    const s = sheet();
+    s.collections.clinicFacts.push({ ...s.collections.clinicFacts.find((f) => f.slug === "instagram")!, slug: "constructor", name: "Odd", value: "hello" });
+    expect(() => parseFactSheet(s)).toThrow('"constructor" must be an on-site path starting with "/" or an https URL');
+  });
+
   it("measures the descriptor in capitals", () => {
     const s = sheet();
     // 24 characters as typed; "ß" becomes "SS" in capitals, so 25 on screen.

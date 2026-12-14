@@ -127,6 +127,9 @@ const SITE_LINKS = ["instagram", "facebook"];
 const MUST_BE_SITE_ONLY = [...Object.keys(WORDMARK_LIMITS), ...Object.keys(SITE_TEXT_LIMITS), ...SITE_LINKS];
 
 /** Visible characters, so an accent stored as two code points still counts once. */
+/** A limit by slug. Own keys only, so a slug like "constructor" isn't read off Object's prototype. */
+const limitFor = (limits: Record<string, number>, slug: string) => (Object.hasOwn(limits, slug) ? limits[slug] : undefined);
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const visibleLength = (value: string) => [...graphemes.segment(value.normalize("NFC"))].length;
 
@@ -170,7 +173,7 @@ export const FactSheetSchema = z
 
       // The wordmark slot has a fixed width, so the short name and descriptor have caps.
       // The descriptor is set in capitals, which can lengthen it (ß becomes SS).
-      const max = WORDMARK_LIMITS[fact.slug];
+      const max = limitFor(WORDMARK_LIMITS, fact.slug);
       if (max !== undefined) {
         const length = visibleLength(fact.slug === "descriptor" ? fact.value.toLocaleUpperCase() : fact.value);
         if (length > max) {
@@ -183,7 +186,7 @@ export const FactSheetSchema = z
       }
 
       // A site-only text fact fills a slot on its page, so it has a cap too.
-      const textMax = SITE_TEXT_LIMITS[fact.slug];
+      const textMax = limitFor(SITE_TEXT_LIMITS, fact.slug);
       if (textMax !== undefined) {
         const length = visibleLength(fact.value);
         if (length > textMax) {
