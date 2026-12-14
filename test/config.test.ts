@@ -15,7 +15,9 @@ describe("client config", () => {
     const [client] = await loadAllClients();
     const names: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic" };
     const chat = upland.facts.fallback.collections.clinicFacts.find((f) => f.slug === "privacy-chat")!;
-    expect(chat.value).toContain(names[client!.config.model.provider]);
+    const provider = names[client!.config.model.provider];
+    expect(provider, "add the provider's name to this test").toBeDefined();
+    expect(chat.value).toContain(provider);
   });
 
   it("rejects a malformed front-desk inbox and names the client", async () => {
