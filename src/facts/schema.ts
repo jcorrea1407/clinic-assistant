@@ -105,7 +105,7 @@ const Collections = z.strictObject({
 
 /**
  * Clinic facts in this category are for the website only (the wordmark, footer
- * links). toPublic drops them, so the assistant never sees them: it never writes
+ * links, page text the assistant must not say). toPublic drops them, so the assistant never sees them: it never writes
  * URLs, and a concept clinic's stand-in links must not read as real accounts.
  */
 export const SITE_ONLY = "site";
@@ -116,9 +116,15 @@ const ASSISTANT_READS = ["red-flag-message", "phone", "reply-time", "concept-not
 /** Longest short name and descriptor the wordmark lockup fits (ADR 0004 in the portfolio). */
 const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 24 };
 
-/** Social links the footer renders. With the wordmark facts, they must be site-only. */
+/**
+ * Site-only facts a page prints as plain text, with the longest each slot fits:
+ * About's "Our story" note and the Privacy page's "Last updated" date (portfolio #137).
+ */
+const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 600, "privacy-updated": 32 };
+
+/** Social links the footer renders. With the wordmark and text facts, they must be site-only. */
 const SITE_LINKS = ["instagram", "facebook"];
-const MUST_BE_SITE_ONLY = [...Object.keys(WORDMARK_LIMITS), ...SITE_LINKS];
+const MUST_BE_SITE_ONLY = [...Object.keys(WORDMARK_LIMITS), ...Object.keys(SITE_TEXT_LIMITS), ...SITE_LINKS];
 
 /** Visible characters, so an accent stored as two code points still counts once. */
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -176,8 +182,21 @@ export const FactSheetSchema = z
         }
       }
 
+      // A site-only text fact fills a slot on its page, so it has a cap too.
+      const textMax = SITE_TEXT_LIMITS[fact.slug];
+      if (textMax !== undefined) {
+        const length = visibleLength(fact.value);
+        if (length > textMax) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["collections", "clinicFacts", i, "value"],
+            message: `"${fact.slug}" is ${length} characters; the page fits ${textMax} at most`,
+          });
+        }
+      }
+
       // Every other site-only fact is a footer link, rendered as an href.
-      if (fact.category === SITE_ONLY && max === undefined && !isSiteHref(fact.value)) {
+      if (fact.category === SITE_ONLY && max === undefined && textMax === undefined && !isSiteHref(fact.value)) {
         ctx.addIssue({
           code: "custom",
           path: ["collections", "clinicFacts", i, "value"],

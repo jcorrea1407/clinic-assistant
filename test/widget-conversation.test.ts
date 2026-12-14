@@ -170,5 +170,6 @@ describe("topicName", () => {
     expect(topicName("billing")).toBe("Billing");
     expect(topicName("first-visit")).toBe("First visit");
     expect(topicName("wcb")).toBe("WCB");
+    expect(topicName("privacy")).toBe("Privacy");
   });
 });

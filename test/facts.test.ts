@@ -77,12 +77,15 @@ describe("parseFactSheet", () => {
   it("drops site-only clinic facts, so the assistant never sees them", async () => {
     const raw = sheet();
     const siteSlugs = raw.collections.clinicFacts.filter((f) => f.category === "site").map((f) => f.slug);
-    expect(siteSlugs).toEqual(expect.arrayContaining(["short-name", "descriptor", "instagram", "facebook"]));
+    expect(siteSlugs).toEqual(
+      expect.arrayContaining(["short-name", "descriptor", "instagram", "facebook", "story-note", "privacy-updated"]),
+    );
 
     const facts = parseFactSheet(raw);
     const slugs = facts.collections.clinicFacts.map((f) => f.slug);
     for (const slug of siteSlugs) expect(slugs).not.toContain(slug);
     expect(JSON.stringify(facts)).not.toContain("?from=");
+    expect(JSON.stringify(facts)).not.toContain("tells its own story");
     expect(slugs).toContain("clinic-name");
   });
 });
@@ -182,6 +185,37 @@ describe("site-only clinic facts", () => {
     const s = sheet();
     (s.collections.practitioners[0] as { firstVisitPrice: string | null }).firstVisitPrice = null;
     expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
+  it("accepts plain text, not a link, in the site-only text facts", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = "Founded in 2019 by two physiotherapists who grew up nearby.";
+    s.collections.clinicFacts.find((f) => f.slug === "privacy-updated")!.value = "14 December 2026";
+    expect(() => parseFactSheet(s)).not.toThrow();
+  });
+
+  it("rejects site-only text longer than its slot fits", () => {
+    const cases: [string, number][] = [
+      ["story-note", 600],
+      ["privacy-updated", 32],
+    ];
+    for (const [slug, max] of cases) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === slug)!.value = "a".repeat(max + 1);
+      expect(() => parseFactSheet(s)).toThrow(`"${slug}" is ${max + 1} characters; the page fits ${max} at most`);
+
+      const atLimit = sheet();
+      atLimit.collections.clinicFacts.find((f) => f.slug === slug)!.value = "a".repeat(max);
+      expect(() => parseFactSheet(atLimit)).not.toThrow();
+    }
+  });
+
+  it("rejects a site-only text fact outside the site category", () => {
+    for (const slug of ["story-note", "privacy-updated"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === slug)!.category = "about";
+      expect(() => parseFactSheet(s)).toThrow(`"${slug}" must be in the "site" category`);
+    }
   });
 
   it("accepts names at the limit", () => {

@@ -291,7 +291,7 @@ describe("the source topic", () => {
   it("is asked for in the classify note, with the visible categories only", () => {
     const note = classifyNote(facts);
     expect(note).toContain('"topic": "<category>" | null');
-    expect(note).toMatch(/The categories: .*billing.*wcb/);
+    expect(note).toMatch(/The categories: .*billing.*privacy.*wcb/);
     expect(note).not.toMatch(/The categories: .*site/);
   });
 });

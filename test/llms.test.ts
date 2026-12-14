@@ -31,6 +31,7 @@ describe("llms.txt", () => {
       "## Policies",
       "## Prices",
       "## Billing",
+      "## Privacy",
       "## Concerns",
       "## Practitioners",
       "## FAQ",
