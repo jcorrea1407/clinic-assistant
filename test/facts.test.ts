@@ -200,9 +200,19 @@ describe("site-only clinic facts", () => {
     expect(() => parseFactSheet(s)).not.toThrow();
   });
 
+  it("accepts a story in paragraphs and counts the line breaks", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = "First paragraph.\n\nSecond paragraph.";
+    expect(() => parseFactSheet(s)).not.toThrow();
+
+    const over = sheet();
+    over.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = "a".repeat(749) + "\n\n" + "a".repeat(750);
+    expect(() => parseFactSheet(over)).toThrow('"story-note" is 1501 characters; the page fits 1500 at most');
+  });
+
   it("rejects site-only text longer than its slot fits", () => {
     const cases: [string, number][] = [
-      ["story-note", 600],
+      ["story-note", 1500],
       ["privacy-updated", 32],
     ];
     for (const [slug, max] of cases) {

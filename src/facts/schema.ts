@@ -119,8 +119,9 @@ const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 
 /**
  * Site-only facts a page prints as plain text, with the longest each slot fits:
  * About's "Our story" note and the Privacy page's "Last updated" date (portfolio #137).
+ * The story may hold paragraphs: blank lines split them, and each line break counts as a character.
  */
-const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 600, "privacy-updated": 32 };
+const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 1500, "privacy-updated": 32 };
 
 /** Social links the footer renders. With the wordmark and text facts, they must be site-only. */
 const SITE_LINKS = ["instagram", "facebook"];
