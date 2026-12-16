@@ -172,13 +172,13 @@
         "name": "Our story",
         "slug": "story-note",
         "category": "site",
-        "value": "Concept site: a real clinic tells its own story here. Who started it, when, and why.",
+        "value": "Upland began with a question patients kept asking: who should I see for this? Maya Okafor and Daniel Reyes, two physiotherapists in NW Calgary, kept sending people across town because the right help was under another roof. So they opened one clinic where you start with the problem you have, and the team works out who you should see. Dr. Priya Nair joined for chiropractic care, then Hannah Brooks and Liam Fraser for massage. The idea hasn't changed: an assessment first, your options explained, then treatment. (A concept story: Upland isn't a real clinic.)",
         "minutes": null,
         "kind": "clinic-policy",
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "The About page's \"Our story\" slot. A real clinic replaces it with its own story (#137)."
+        "internalNote": "The About page's \"Our story\" slot. Invented concept story, labelled per ADR 0003; a real clinic replaces it with its own story (#137). Capped at 600 characters (SITE_TEXT_LIMITS)."
       },
       {
         "name": "Reply time",
