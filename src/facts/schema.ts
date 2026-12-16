@@ -121,8 +121,9 @@ const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 
  * About's "Our story" note and the Privacy page's "Last updated" date (portfolio #137).
  * The caps count characters, not height: an editor can still write many short paragraphs,
  * so the About layout is the check on height. The story may hold paragraphs, split by
- * single blank lines; each line break counts as a character, and runs of more than one
- * blank line are rejected.
+ * blank lines, and each line break counts as a character. Extra blank lines are allowed
+ * on purpose: they only widen a gap the editor can see, while a rejection here would fail
+ * the whole live sheet for the assistant.
  */
 const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 1500, "privacy-updated": 32 };
 
@@ -198,14 +199,6 @@ export const FactSheetSchema = z
             code: "custom",
             path: ["collections", "clinicFacts", i, "value"],
             message: `"${fact.slug}" is ${length} characters; the page fits ${textMax} at most`,
-          });
-        }
-        // A lone CR is a line break too once the page shows the text with pre-line.
-        if (/\n\s*\n\s*\n/.test(fact.value.replace(/\r\n?/g, "\n"))) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["collections", "clinicFacts", i, "value"],
-            message: `"${fact.slug}" has more than one blank line in a row; use one blank line between paragraphs`,
           });
         }
       }

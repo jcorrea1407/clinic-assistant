@@ -178,7 +178,7 @@
         "sourceTitle": null,
         "sourceUrl": null,
         "reviewBy": null,
-        "internalNote": "The About page's \"Our story\" slot. Invented concept story, labelled per ADR 0003; a real clinic replaces it with its own story (#137). Single blank lines split paragraphs. Its length cap is SITE_TEXT_LIMITS in clinic-assistant."
+        "internalNote": "The About page's \"Our story\" slot. Invented concept story, labelled per ADR 0003; a real clinic replaces it with its own story (#137). Blank lines split paragraphs. Its length cap is SITE_TEXT_LIMITS in clinic-assistant."
       },
       {
         "name": "Reply time",
