@@ -85,7 +85,10 @@ describe("parseFactSheet", () => {
     const slugs = facts.collections.clinicFacts.map((f) => f.slug);
     for (const slug of siteSlugs) expect(slugs).not.toContain(slug);
     expect(JSON.stringify(facts)).not.toContain("?from=");
-    expect(JSON.stringify(facts)).not.toContain("tells its own story");
+    // Search for the sheet's own story, so the check keeps working when the story changes.
+    const story = raw.collections.clinicFacts.find((f: { slug: string }) => f.slug === "story-note")!.value;
+    expect(story.length).toBeGreaterThan(40);
+    expect(JSON.stringify(facts)).not.toContain(JSON.stringify(story.slice(0, 40)).slice(1, -1));
     expect(slugs).toContain("clinic-name");
   });
 });
@@ -200,9 +203,27 @@ describe("site-only clinic facts", () => {
     expect(() => parseFactSheet(s)).not.toThrow();
   });
 
+  it("accepts a story in paragraphs and counts the line breaks", () => {
+    const s = sheet();
+    s.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = "First paragraph.\n\nSecond paragraph.";
+    expect(() => parseFactSheet(s)).not.toThrow();
+
+    const over = sheet();
+    over.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = "a".repeat(749) + "\n\n" + "a".repeat(750);
+    expect(() => parseFactSheet(over)).toThrow('"story-note" is 1501 characters; the page fits 1500 at most');
+  });
+
+  it("accepts any line endings and extra blank lines in the story, so a stray Enter can't fail the live sheet", () => {
+    for (const gap of ["\r\n\r\n", "\r\r", "\n\n\n", "\n \n\n", "\r\n\r\n\r\n"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = `First paragraph.${gap}Second paragraph.`;
+      expect(() => parseFactSheet(s)).not.toThrow();
+    }
+  });
+
   it("rejects site-only text longer than its slot fits", () => {
     const cases: [string, number][] = [
-      ["story-note", 600],
+      ["story-note", 1500],
       ["privacy-updated", 32],
     ];
     for (const [slug, max] of cases) {
