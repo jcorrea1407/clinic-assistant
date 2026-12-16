@@ -119,9 +119,10 @@ const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 
 /**
  * Site-only facts a page prints as plain text, with the most characters each slot fits:
  * About's "Our story" note and the Privacy page's "Last updated" date (portfolio #137).
- * The caps count characters, not height. The story may hold paragraphs, split by single
- * blank lines; each line break counts as a character, and longer runs of blank lines are
- * rejected so empty lines can't stretch the slot.
+ * The caps count characters, not height: an editor can still write many short paragraphs,
+ * so the About layout is the check on height. The story may hold paragraphs, split by
+ * single blank lines; each line break counts as a character, and runs of more than one
+ * blank line are rejected.
  */
 const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 1500, "privacy-updated": 32 };
 
@@ -129,11 +130,11 @@ const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 1500, "privacy-
 const SITE_LINKS = ["instagram", "facebook"];
 const MUST_BE_SITE_ONLY = [...Object.keys(WORDMARK_LIMITS), ...Object.keys(SITE_TEXT_LIMITS), ...SITE_LINKS];
 
-/** Visible characters, so an accent stored as two code points still counts once. */
 /** A limit by slug. Own keys only, so a slug like "constructor" isn't read off Object's prototype. */
 const limitFor = (limits: Record<string, number>, slug: string) => (Object.hasOwn(limits, slug) ? limits[slug] : undefined);
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Visible characters, so an accent stored as two code points still counts once. */
 const visibleLength = (value: string) => [...graphemes.segment(value.normalize("NFC"))].length;
 
 export const FactSheetSchema = z
@@ -199,7 +200,8 @@ export const FactSheetSchema = z
             message: `"${fact.slug}" is ${length} characters; the page fits ${textMax} at most`,
           });
         }
-        if (/\n\s*\n\s*\n/.test(fact.value)) {
+        // A lone CR is a line break too once the page shows the text with pre-line.
+        if (/\n\s*\n\s*\n/.test(fact.value.replace(/\r\n?/g, "\n"))) {
           ctx.addIssue({
             code: "custom",
             path: ["collections", "clinicFacts", i, "value"],

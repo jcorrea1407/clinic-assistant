@@ -85,7 +85,10 @@ describe("parseFactSheet", () => {
     const slugs = facts.collections.clinicFacts.map((f) => f.slug);
     for (const slug of siteSlugs) expect(slugs).not.toContain(slug);
     expect(JSON.stringify(facts)).not.toContain("?from=");
-    expect(JSON.stringify(facts)).not.toContain("tells its own story");
+    // Search for the sheet's own story, so the check keeps working when the story changes.
+    const story = raw.collections.clinicFacts.find((f: { slug: string }) => f.slug === "story-note")!.value;
+    expect(story.length).toBeGreaterThan(40);
+    expect(JSON.stringify(facts)).not.toContain(JSON.stringify(story.slice(0, 40)).slice(1, -1));
     expect(slugs).toContain("clinic-name");
   });
 });
@@ -211,7 +214,7 @@ describe("site-only clinic facts", () => {
   });
 
   it("rejects more than one blank line in a row in a site-only text fact", () => {
-    for (const gap of ["\n\n\n", "\n \n\n", "\r\n\r\n\r\n"]) {
+    for (const gap of ["\n\n\n", "\n \n\n", "\r\n\r\n\r\n", "\r\r\r"]) {
       const s = sheet();
       s.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = `First paragraph.${gap}Second paragraph.`;
       expect(() => parseFactSheet(s)).toThrow('"story-note" has more than one blank line in a row');
