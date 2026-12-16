@@ -210,6 +210,14 @@ describe("site-only clinic facts", () => {
     expect(() => parseFactSheet(over)).toThrow('"story-note" is 1501 characters; the page fits 1500 at most');
   });
 
+  it("rejects more than one blank line in a row in a site-only text fact", () => {
+    for (const gap of ["\n\n\n", "\n \n\n", "\r\n\r\n\r\n"]) {
+      const s = sheet();
+      s.collections.clinicFacts.find((f) => f.slug === "story-note")!.value = `First paragraph.${gap}Second paragraph.`;
+      expect(() => parseFactSheet(s)).toThrow('"story-note" has more than one blank line in a row');
+    }
+  });
+
   it("rejects site-only text longer than its slot fits", () => {
     const cases: [string, number][] = [
       ["story-note", 1500],

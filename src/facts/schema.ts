@@ -117,9 +117,11 @@ const ASSISTANT_READS = ["red-flag-message", "phone", "reply-time", "concept-not
 const WORDMARK_LIMITS: Record<string, number> = { "short-name": 14, descriptor: 24 };
 
 /**
- * Site-only facts a page prints as plain text, with the longest each slot fits:
+ * Site-only facts a page prints as plain text, with the most characters each slot fits:
  * About's "Our story" note and the Privacy page's "Last updated" date (portfolio #137).
- * The story may hold paragraphs: blank lines split them, and each line break counts as a character.
+ * The caps count characters, not height. The story may hold paragraphs, split by single
+ * blank lines; each line break counts as a character, and longer runs of blank lines are
+ * rejected so empty lines can't stretch the slot.
  */
 const SITE_TEXT_LIMITS: Record<string, number> = { "story-note": 1500, "privacy-updated": 32 };
 
@@ -195,6 +197,13 @@ export const FactSheetSchema = z
             code: "custom",
             path: ["collections", "clinicFacts", i, "value"],
             message: `"${fact.slug}" is ${length} characters; the page fits ${textMax} at most`,
+          });
+        }
+        if (/\n\s*\n\s*\n/.test(fact.value)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["collections", "clinicFacts", i, "value"],
+            message: `"${fact.slug}" has more than one blank line in a row; use one blank line between paragraphs`,
           });
         }
       }
